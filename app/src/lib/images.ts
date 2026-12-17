@@ -86,7 +86,6 @@ export function outputUrl(item: OutputItem): string {
 
 export function thumbUrl(item: OutputItem): string {
   if (item.thumbPath) return toUrl(item.thumbPath);
-  if (item.kind === "3d") return toUrl(item.previewPath);
   return toUrl(item.path);
 }
 
@@ -97,13 +96,13 @@ export function thumbUrl(item: OutputItem): string {
  */
 export function thumbnailUrl(item: OutputItem): string | null {
   if (item.thumbPath) return toUrl(item.thumbPath);
-  if (!isDesktop) return item.kind === "3d" ? (item.previewPath ? toUrl(item.previewPath) : null) : toUrl(item.path);
+  if (!isDesktop) return toUrl(item.path);
   return null;
 }
 
 /** Image path representing an item visually (3D items use their preview render). */
 export function imagePathOf(item: OutputItem): string | null {
-  return item.kind === "3d" ? item.previewPath : item.path;
+  return item.path;
 }
 
 /** Path of a file, from a File in Electron (webUtils), else null. */

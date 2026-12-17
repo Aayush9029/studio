@@ -2,7 +2,6 @@ import { useEffect, type ComponentType } from "react";
 import type { WorkspaceId } from "./shared/contract";
 import { useUiStore } from "./stores/ui";
 import { useJobStore } from "./stores/job";
-import { useInklingAvailable } from "./stores/engine";
 import { applyTheme } from "./lib/boot";
 import { commandsFor } from "./lib/commands";
 import { cancelActiveJob } from "./lib/engine/jobs";
@@ -14,21 +13,16 @@ import { QueueDrawer } from "./components/chrome/QueueDrawer";
 import { DragOverlay } from "./components/chrome/DragOverlay";
 import { WhisperHost } from "./components/chrome/WhisperHost";
 import GenerateWorkspace from "./workspaces/generate/GenerateWorkspace";
-import EditWorkspace from "./workspaces/edit/EditWorkspace";
-import ThreeWorkspace from "./workspaces/three/ThreeWorkspace";
 import LibraryWorkspace from "./workspaces/library/LibraryWorkspace";
 
 const WORKSPACES: { id: WorkspaceId; Component: ComponentType<{ active: boolean }> }[] = [
   { id: "generate", Component: GenerateWorkspace },
-  { id: "edit", Component: EditWorkspace },
-  { id: "three", Component: ThreeWorkspace },
   { id: "library", Component: LibraryWorkspace },
 ];
-const ORDER: WorkspaceId[] = ["generate", "edit", "three", "library"];
+const ORDER: WorkspaceId[] = ["generate", "library"];
 const NARROW_PX = 1200;
 
 function useGlobalKeys(): void {
-  const inkling = useInklingAvailable();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const ui = useUiStore.getState();
@@ -37,7 +31,7 @@ function useGlobalKeys(): void {
       const cmds = commandsFor(ws);
       const key = e.key.toLowerCase();
 
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key)) {
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-2]$/.test(e.key)) {
         e.preventDefault();
         ui.setWorkspace(ORDER[Number(e.key) - 1]);
         return;
@@ -60,11 +54,6 @@ function useGlobalKeys(): void {
       if (e.ctrlKey && e.key === "Enter") {
         e.preventDefault();
         cmds?.run?.();
-        return;
-      }
-      if (e.ctrlKey && !e.shiftKey && key === "e" && ws !== "library") {
-        e.preventDefault();
-        if (inkling) cmds?.enhance?.();
         return;
       }
       if (e.ctrlKey && !e.shiftKey && key === "l") {
@@ -103,7 +92,7 @@ function useGlobalKeys(): void {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [inkling]);
+  }, []);
 }
 
 export default function App() {

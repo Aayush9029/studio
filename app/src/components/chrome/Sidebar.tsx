@@ -1,28 +1,19 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Box, Brush, Image, LayoutGrid, Moon, PanelLeftClose, PanelLeftOpen, Sun, type LucideIcon } from "lucide-react";
+import { Image, LayoutGrid, Moon, PanelLeftClose, PanelLeftOpen, Sun, type LucideIcon } from "lucide-react";
 import type { WorkspaceId } from "../../shared/contract";
 import { hasStudioDrag, useDragStore } from "../../stores/drag";
-import { useEditStore } from "../../stores/edit";
-import { useEngineStore } from "../../stores/engine";
 import { useGenerateStore } from "../../stores/generate";
 import { useJobStore } from "../../stores/job";
-import { useThreeStore } from "../../stores/three";
 import { useUiStore } from "../../stores/ui";
-import { makeIn3D, openInEdit, showIn3D } from "../../lib/actions";
-import { toStudioError } from "../../lib/engine/http";
-import { whisperError } from "../../lib/errors";
 import { imageFileFromEvent, pathForFile } from "../../lib/images";
-import { studio, toUrl } from "../../lib/studio";
-import { BlenderIcon } from "../ui/EmptyStateIcons";
+import { toUrl } from "../../lib/studio";
 import { IconButton } from "../ui/IconButton";
 import { Tooltip } from "../ui/Tooltip";
 import { MemoryPill } from "./MemoryPill";
 
 const ROWS: { id: WorkspaceId; label: string; icon: LucideIcon; key: string }[] = [
   { id: "generate", label: "Generate", icon: Image, key: "Ctrl+1" },
-  { id: "edit", label: "Edit", icon: Brush, key: "Ctrl+2" },
-  { id: "three", label: "3D", icon: Box, key: "Ctrl+3" },
-  { id: "library", label: "Library", icon: LayoutGrid, key: "Ctrl+4" },
+  { id: "library", label: "Library", icon: LayoutGrid, key: "Ctrl+2" },
 ];
 
 const SPRING_OPEN_MS = 1000;
@@ -38,7 +29,6 @@ export function Sidebar() {
   const theme = useUiStore((s) => s.theme);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const jobOwner = useJobStore((s) => s.active?.owner ?? null);
-  const blender = useEngineStore((s) => s.blender);
 
   const [hoverWs, setHoverWs] = useState<WorkspaceId | null>(null);
   const springTimer = useRef<number>(0);
@@ -52,18 +42,6 @@ export function Sidebar() {
   };
 
   useEffect(() => () => clearSpring(), []);
-
-  const blenderConnected = !!blender?.connected;
-  const blenderTip = blenderConnected
-    ? `Blender ${blender?.blenderVersion?.split(".").slice(0, 2).join(".") ?? ""} connected`.replace("  ", " ")
-    : blender && !blender.installed
-      ? "Blender not installed"
-      : "Blender not running — click to open";
-
-  const launchBlender = () => {
-    if (blenderConnected) return;
-    studio.blender.launch().catch((e) => whisperError(toStudioError(e)));
-  };
 
   const onTabDragOver = (ws: WorkspaceId) => (e: DragEvent) => {
     if (!hasStudioDrag(e.dataTransfer)) return;
@@ -96,43 +74,12 @@ export function Sidebar() {
     useDragStore.getState().end();
     const file = imageFileFromEvent(e.dataTransfer);
 
-    if (ws === "edit") {
-      if (drag?.item) openInEdit(drag.item);
-      else if (drag) {
-        useEditStore.getState().requestOpen({ url: toUrl(drag.path), name: drag.name });
-        setWorkspace("edit");
-      } else if (file) {
-        useEditStore.getState().requestOpen({ blob: file, name: file.name });
-        setWorkspace("edit");
-      } else setWorkspace("edit");
-      return;
-    }
-
-    if (ws === "three") {
-      if (drag?.item?.kind === "3d") showIn3D(drag.item);
-      else if (drag?.item) makeIn3D(drag.item);
-      else if (drag) {
-        const t = useThreeStore.getState();
-        t.patch({ mode: "i23d" });
-        t.setSource({ path: drag.path, blob: null, url: toUrl(drag.path), sourceId: null });
-        setWorkspace("three");
-      } else if (file) {
-        const p = pathForFile(file);
-        const t = useThreeStore.getState();
-        t.patch({ mode: "i23d" });
-        t.setSource({ path: p, blob: p ? null : file, url: URL.createObjectURL(file), sourceId: null });
-        setWorkspace("three");
-      } else setWorkspace("three");
-      return;
-    }
-
     if (ws === "generate") {
       setWorkspace("generate");
-      if (useUiStore.getState().ignoreGenerateDrop) return;
       if (drag) {
-        useGenerateStore.getState().requestDrop({ url: drag.previewUrl || toUrl(drag.path), name: drag.name, sourceId: drag.item?.id ?? null });
+        useGenerateStore.getState().setReference({ url: drag.previewUrl || toUrl(drag.path), name: drag.name, path: drag.path });
       } else if (file) {
-        useGenerateStore.getState().requestDrop({ blob: file, url: URL.createObjectURL(file), name: file.name, sourceId: null });
+        useGenerateStore.getState().setReference({ blob: file, url: URL.createObjectURL(file), name: file.name, path: pathForFile(file) });
       }
       return;
     }
@@ -215,21 +162,6 @@ export function Sidebar() {
 
       <div className="flex flex-col gap-1.5 p-3">
         <MemoryPill collapsed={collapsed} />
-        {workspace === "three" && (
-          <Tooltip label={blenderTip} side="right" block>
-            <button
-              type="button"
-              aria-label={blenderTip}
-              onClick={launchBlender}
-              className={`anim-enter flex h-8 w-full items-center gap-2.5 rounded-[var(--r-sm)] px-3 text-ink-2 transition-colors ${
-                blenderConnected ? "cursor-default text-ink" : "hover:bg-hover hover:text-ink"
-              } ${collapsed ? "justify-center px-0" : ""}`}
-            >
-              <BlenderIcon size={16} colored={blenderConnected} className="shrink-0" />
-              {!collapsed && <span className="t-ui truncate">{blenderConnected ? "Blender" : "Open Blender"}</span>}
-            </button>
-          </Tooltip>
-        )}
         <div className={collapsed ? "flex justify-center" : "flex"}>
           <IconButton
             icon={theme === "zen-dark" ? Sun : Moon}

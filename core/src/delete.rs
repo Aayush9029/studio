@@ -94,29 +94,21 @@ pub fn run(p: &Parsed) -> Outcome {
     }
 }
 
-/// One path to recycle. Only a validated 3D asset directory is ever a `Dir` target; everything
-/// else must be a regular file (never a directory, symlink or junction).
+/// One file to recycle. Every target
+/// must be a regular file (never a directory, symlink or junction).
 #[derive(Debug, Clone, PartialEq)]
-enum Target {
-    File(PathBuf),
-    AssetDir(PathBuf),
-}
+struct Target(PathBuf);
 
 impl Target {
     fn path(&self) -> &Path {
-        match self {
-            Target::File(p) | Target::AssetDir(p) => p,
-        }
+        &self.0
     }
 
     /// Re-checks the on-disk type right before removal.
     fn check(&self) -> Result<(), String> {
         let md = std::fs::symlink_metadata(self.path()).map_err(|e| format!("{}: {e}", path_str(self.path())))?;
         let ft = md.file_type();
-        let ok = match self {
-            Target::File(_) => ft.is_file(),
-            Target::AssetDir(_) => ft.is_dir() && !ft.is_symlink(),
-        };
+        let ok = ft.is_file();
         if ok {
             Ok(())
         } else {
@@ -144,7 +136,6 @@ fn is_regular_file(p: &Path) -> bool {
 fn primary_ext(kind: &str) -> Option<&'static str> {
     match kind {
         "image" | "edit" => Some("png"),
-        "3d" => Some("glb"),
         _ => None,
     }
 }
@@ -181,6 +172,9 @@ fn plan_one(root: &Path, raw: &str) -> Result<Plan, Failed> {
         return Err(fail(code::PARSE, &canon_s, "not a .studio.json sidecar file".into()));
     }
     let dir = canon.parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
+    if ![root.join("images"), root.join("edits")].iter().any(|base| is_strictly_inside(base, &canon)) {
+        return Err(fail(code::OUTSIDE_ROOT, &canon_s, "Expected an image library item".to_owned()));
+    }
     let stem = name[..name.len() - SIDECAR_SUFFIX.len()].to_string();
 
     // 2. Read it.
@@ -193,21 +187,14 @@ fn plan_one(root: &Path, raw: &str) -> Result<Plan, Failed> {
         })
         .filter(|(id, _, file)| is_safe_id(id) && is_plain_file_name(file));
 
-    let threed_base = root.join("3d");
     let mut plan = Plan { id: None, sidecar: canon.clone(), targets: Vec::new(), date_dir: None };
     match parsed {
-        Some((id, kind, _file)) if kind == "3d" && is_direct_child(&threed_base, &dir) => {
-            // The asset directory belongs entirely to this item. `dir` is the canonical parent
-            // of the canonical sidecar, so it is a real directory, never a link.
-            plan.id = Some(id);
-            plan.targets.push(Target::AssetDir(dir));
-        }
         Some((id, kind, file)) => {
             // Only a regular file of the kind's primary type is taken; a sidecar whose `file`
             // names a subdirectory, link or foreign file type loses just the sidecar.
             let primary = dir.join(&file);
             match primary_ext(&kind) {
-                Some(ext) if has_ext(&primary, ext) && is_regular_file(&primary) => plan.targets.push(Target::File(primary)),
+                Some(ext) if has_ext(&primary, ext) && is_regular_file(&primary) => plan.targets.push(Target(primary)),
                 _ if std::fs::symlink_metadata(&primary).is_ok() => crate::log::warn(&format!(
                     "delete: not removing {} (not a regular .{} file for kind '{kind}')",
                     path_str(&primary),
@@ -215,19 +202,17 @@ fn plan_one(root: &Path, raw: &str) -> Result<Plan, Failed> {
                 )),
                 _ => {}
             }
-            plan.targets.push(Target::File(canon.clone()));
+            plan.targets.push(Target(canon.clone()));
             plan.id = Some(id);
             plan.date_dir = Some(dir);
         }
         None => {
             // Unreadable sidecar inside the root: recycle it and a same-stem primary next to it.
-            for ext in ["png", "glb"] {
-                let p = dir.join(format!("{stem}.{ext}"));
-                if is_regular_file(&p) {
-                    plan.targets.push(Target::File(p));
-                }
+            let primary = dir.join(format!("{stem}.png"));
+            if is_regular_file(&primary) {
+                plan.targets.push(Target(primary));
             }
-            plan.targets.push(Target::File(canon.clone()));
+            plan.targets.push(Target(canon.clone()));
             plan.date_dir = Some(dir);
         }
     }
@@ -260,10 +245,6 @@ fn canonicalize_lenient(p: &Path) -> PathBuf {
     }
 }
 
-fn is_direct_child(parent: &Path, child: &Path) -> bool {
-    is_strictly_inside(parent, child) && child.parent().map(|p| same_path(p, parent)).unwrap_or(false)
-}
-
 /// Dedup key for a canonical sidecar path, matching [`same_path`] equality.
 fn path_key(p: &Path) -> String {
     let s = path_str(p);
@@ -282,10 +263,7 @@ fn remove_targets(targets: &[Target], permanent: bool) -> Result<(), String> {
     }
     if permanent {
         for t in targets {
-            let r = match t {
-                Target::AssetDir(p) => std::fs::remove_dir_all(p),
-                Target::File(p) => std::fs::remove_file(p),
-            };
+            let r = std::fs::remove_file(t.path());
             r.map_err(|e| format!("{}: {e}", path_str(t.path())))?;
         }
         Ok(())
@@ -358,7 +336,7 @@ pub fn delete(root: &Path, sidecars: &[String], permanent: bool) -> DeleteResult
     let mut deleted = Vec::new();
     // Validated once for the whole batch (and only when some deleted item has an id).
     let tdir = if ok_plans.iter().any(|p| p.id.is_some()) { thumbs_dir_for_delete(&root) } else { None };
-    let kind_roots = [root.join("images"), root.join("edits"), root.join("3d")];
+    let kind_roots = [root.join("images"), root.join("edits")];
     for p in ok_plans {
         // 4. Thumbnail cache, permanently, only inside a validated `.cache\thumbs`.
         if let (Some(id), Some(tdir)) = (&p.id, tdir.as_deref()) {
@@ -436,21 +414,15 @@ mod tests {
     }
 
     #[test]
-    fn permanently_deletes_3d_asset_dir_and_reports_partial() {
+    fn leaves_legacy_mesh_assets_untouched() {
         let tmp = fixture();
         let root = tmp.path();
         let asset = root.join("3d").join("20261124_120000_eeeeeeee");
         let sc = asset.join("20261124_120000_eeeeeeee.studio.json");
-        let missing = root.join("images").join("2026-11-25").join("gone.studio.json");
-        let r = delete(root, &[path_str(&sc), path_str(&missing)], true);
-        assert_eq!(r.deleted.len(), 1);
-        assert_eq!(r.deleted[0].trashed, vec![path_str(&dunce::canonicalize(&asset).unwrap_or(asset.clone()))]);
-        assert!(!asset.exists());
-        assert!(root.join("3d").is_dir());
-        assert_eq!(r.failed.len(), 1);
-        assert_eq!(r.failed[0].code, "FILE_NOT_FOUND");
-        // Other images untouched; date folder still has content.
-        assert!(root.join("images").join("2026-11-25").join("20261125_100000_aaaaaaaa.png").is_file());
+        let r = delete(root, &[path_str(&sc)], true);
+        assert!(r.deleted.is_empty());
+        assert!(sc.is_file());
+        assert!(asset.is_dir());
     }
 
     #[test]
@@ -501,11 +473,11 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("x"), b"x").unwrap();
         // A directory masquerading as a file target is refused before anything is removed.
-        assert!(remove_targets(&[Target::File(d.clone())], true).is_err());
+        assert!(remove_targets(&[Target(d.clone())], true).is_err());
         assert!(d.join("x").is_file());
         let f = tmp.path().join("f.png");
         std::fs::write(&f, b"x").unwrap();
-        assert!(remove_targets(&[Target::AssetDir(f.clone()), Target::AssetDir(d.clone())], true).is_err());
+        assert!(remove_targets(&[Target(f.clone()), Target(d.clone())], true).is_err());
         assert!(f.is_file() && d.is_dir());
     }
 
@@ -536,7 +508,7 @@ mod tests {
         std::fs::write(root.join("3d").join("x.studio.json"),
             crate::library::tests::sidecar_json("1234", "3d", "x.glb", "2026-11-25T00:00:00Z", None)).unwrap();
         let r = delete(root, &[path_str(&root.join("3d").join("x.studio.json"))], true);
-        assert_eq!(r.deleted.len(), 1);
+        assert!(r.deleted.is_empty());
         assert!(root.join("3d").is_dir());
         assert!(root.join("3d").join("20261124_120000_eeeeeeee").is_dir());
     }

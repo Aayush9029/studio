@@ -57,7 +57,6 @@ export async function boot(): Promise<void> {
   });
 
   // Engine process (IPC) + socket.
-  const eng = useEngineStore.getState();
   studio.engine
     .getStatus()
     .then((s) => useEngineStore.getState().setProcess(s))
@@ -74,13 +73,6 @@ export async function boot(): Promise<void> {
     }
   });
   engineSocket.start();
-
-  // Blender connectivity.
-  studio.blender
-    .getStatus()
-    .then((b) => eng.setBlender(b))
-    .catch(() => {});
-  studio.blender.onStatus((b) => useEngineStore.getState().setBlender(b));
 
   // Library.
   loadLibrary();

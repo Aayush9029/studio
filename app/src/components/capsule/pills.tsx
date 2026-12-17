@@ -1,94 +1,14 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link2, RotateCcw, SlidersHorizontal } from "lucide-react";
-import type { FamilyId, ImageModel } from "../../shared/contract";
-import { ASPECT_PRESETS, CURATED_SAMPLERS, CURATED_SCHEDULERS, staticFamily, type AspectId } from "../../shared/families";
-import { useEngineStore } from "../../stores/engine";
+import { ASPECT_PRESETS, CURATED_SAMPLERS, CURATED_SCHEDULERS, type AspectId } from "../../shared/families";
 import { snapSize } from "../../stores/generate";
-import { formatBytes } from "../../lib/format";
 import { IconButton } from "../ui/IconButton";
 import { NumberField } from "../ui/NumberField";
 import { Pill } from "../ui/Pill";
 import { Popover } from "../ui/Popover";
 import { Segmented } from "../ui/Segmented";
 import { Slider } from "../ui/Slider";
-import { StateBadge } from "../ui/misc";
 
-/* ───────── Family picker pill (image models, 3D engines) ───────── */
-
-interface FamilyOption {
-  id: FamilyId;
-  label: string;
-  detail: string;
-}
-
-export function FamilyPill<T extends FamilyId>({
-  value,
-  options,
-  onChange,
-  ariaLabel,
-}: {
-  value: T;
-  options: (FamilyOption & { id: T })[];
-  onChange(v: T): void;
-  ariaLabel: string;
-}) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const models = useEngineStore((s) => s.models);
-  const current = options.find((o) => o.id === value) ?? options[0];
-  return (
-    <>
-      <Pill ref={ref} chevron aria-haspopup="dialog" aria-expanded={open} aria-label={`${ariaLabel}: ${current.label}`} onClick={() => setOpen((v) => !v)}>
-        {current.label}
-      </Pill>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} width={264} align="start" padding={6} ariaLabel={ariaLabel}>
-        <div role="listbox" aria-label={ariaLabel} className="flex flex-col gap-0.5">
-          {options.map((o) => {
-            const st = models?.find((m) => m.id === o.id)?.state ?? "cold";
-            const selected = o.id === value;
-            return (
-              <button
-                key={o.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => {
-                  onChange(o.id);
-                  setOpen(false);
-                }}
-                className={`flex flex-col gap-0.5 rounded-[var(--r-sm)] px-2.5 py-2 text-left transition-colors hover:bg-hover ${selected ? "bg-accent-soft" : ""}`}
-              >
-                <span className="flex items-center justify-between gap-3">
-                  <span className={`t-ui ${selected ? "text-accent" : "text-ink"}`}>{o.label}</span>
-                  <StateBadge state={st} />
-                </span>
-                <span className="mono-sm text-ink-3">{o.detail}</span>
-              </button>
-            );
-          })}
-        </div>
-      </Popover>
-    </>
-  );
-}
-
-export const IMAGE_MODEL_OPTIONS: (FamilyOption & { id: ImageModel })[] = [
-  { id: "z_image", label: "Z-Image Turbo", detail: "9 steps · 16 px grid" },
-  { id: "qwen_image", label: "Qwen-Image 2.1", detail: "8 steps · 32 px grid" },
-];
-
-export function engineOptions(diskBytes: (id: FamilyId) => number | null): (FamilyOption & { id: "pixal3d" | "trellis2" })[] {
-  const d = (id: FamilyId) => {
-    const b = diskBytes(id) ?? staticFamily(id).files.reduce((a, f) => a + f.bytes, 0);
-    return `${formatBytes(b)} on disk`;
-  };
-  return [
-    { id: "pixal3d", label: "Pixal3D", detail: d("pixal3d") },
-    { id: "trellis2", label: "TRELLIS.2", detail: d("trellis2") },
-  ];
-}
-
-/* ───────── Aspect pill ───────── */
 
 function RatioGlyph({ w, h, size = 14 }: { w: number; h: number; size?: number }) {
   const s = size - 2;

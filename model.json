@@ -1,0 +1,137 @@
+{
+  "id": "qwen_image_21",
+  "label": "Qwen-Image 2.1 Uncensored",
+  "directory": "qwen-image-2.1-uncensored",
+  "repository": "hletrd/Qwen-Image-2.1-Uncensored",
+  "revision": "c9bf92cabc0620a7391eccb4dd723de8631c01f1",
+  "files": [
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/model_index.json",
+      "bytes": 447
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/added_tokens.json",
+      "bytes": 707
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/chat_template.jinja",
+      "bytes": 5292
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/merges.txt",
+      "bytes": 1671853
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/preprocessor_config.json",
+      "bytes": 782
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/special_tokens_map.json",
+      "bytes": 613
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/tokenizer.json",
+      "bytes": 11422654,
+      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/tokenizer_config.json",
+      "bytes": 5445
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/video_preprocessor_config.json",
+      "bytes": 817
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/processor/vocab.json",
+      "bytes": 2776833
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/scheduler/scheduler_config.json",
+      "bytes": 485
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/config.json",
+      "bytes": 1517
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/generation_config.json",
+      "bytes": 213
+    },
+    {
+      "role": "text_encoder",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/model-00001-of-00004.safetensors",
+      "bytes": 4998056608,
+      "sha256": "ec589691cdde974dbca525b3026fe7be148b49ebcfd25a53349be469b59fb347"
+    },
+    {
+      "role": "text_encoder",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/model-00002-of-00004.safetensors",
+      "bytes": 4915962512,
+      "sha256": "c9c8544f55438ba75873e2a3da25c5c1a326a6437f0bfc431fc8e97f41b159ba"
+    },
+    {
+      "role": "text_encoder",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/model-00003-of-00004.safetensors",
+      "bytes": 4915962544,
+      "sha256": "e1d8d08091082023504b3ea3edae922c3c3d4b73c5e038096b3a8998653880f9"
+    },
+    {
+      "role": "text_encoder",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/model-00004-of-00004.safetensors",
+      "bytes": 2704358024,
+      "sha256": "b0d81acc2e3c52145509b223db1f6e77c13fedda1247548f7077cdc5bf47a4f6"
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/text_encoder/model.safetensors.index.json",
+      "bytes": 67795
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/transformer/config.json",
+      "bytes": 370
+    },
+    {
+      "role": "diffusion",
+      "relPath": "qwen-image-2.1-uncensored/transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+      "bytes": 9968332504,
+      "sha256": "9e6bc2d641e67bf277895ea8777141044a38f3edb7101bc469b2961dd7c36b4b"
+    },
+    {
+      "role": "diffusion",
+      "relPath": "qwen-image-2.1-uncensored/transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
+      "bytes": 4261951904,
+      "sha256": "3aaf234dcbe128530479735854a346b5e3e66283b7c11db56f836bbd1c13ebaa"
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/transformer/diffusion_pytorch_model.safetensors.index.json",
+      "bytes": 30283
+    },
+    {
+      "role": "config",
+      "relPath": "qwen-image-2.1-uncensored/vae/config.json",
+      "bytes": 2079
+    },
+    {
+      "role": "vae",
+      "relPath": "qwen-image-2.1-uncensored/vae/diffusion_pytorch_model.safetensors",
+      "bytes": 1350989512,
+      "sha256": "a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417"
+    }
+  ]
+}

@@ -15,7 +15,6 @@ from . import __version__, API_VERSION
 from .errors import ApiError
 from .events import Hub
 from .families import FAMILY_ORDER
-from .inkling import Inkling
 from .jobs import Job
 from .model_manager import ModelManager
 from .outputs import Outputs
@@ -40,13 +39,11 @@ class Engine:
         self.state_lock = threading.RLock()
         self._job_lock = self.state_lock  # backwards-compatible alias
         self.outputs = Outputs(cfg.outputs_dir)
-        self.inkling = Inkling(cfg.inkling_url, cfg.inkling_model)
         self.models = ModelManager(cfg.models_dir, self.emit_models_status)
         self.gpu = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="studio-gpu")
-        self.preview_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="studio-preview")
         self.status = "starting"
         self.ready = asyncio.Event()
-        self.comfy_error: str | None = None
+        self.runtime_error: str | None = None
         self.active_job: Job | None = None
         self.device_name = ""
         self.exit_code = 0
@@ -59,29 +56,25 @@ class Engine:
         self._cuda = False
         self.settings_path = os.path.join(cfg.state_dir, "engine.json")
         self.settings = self._load_settings()
-        self.http = None  # aiohttp.ClientSession, created in start()
         self._mem_cache: tuple[float, dict] | None = None  # (monotonic, memory()) - replaced atomically
         self.hub.connect_context = self.memory_async  # awaited by Hub.handle, result -> on_connect
 
-    # ------------------------------------------------------------ comfy import (GPU thread)
-    def import_comfy(self) -> None:
-        from . import bootstrap
-        temp_dir = os.path.join(self.cfg.outputs_dir, ".cache", "engine-temp")
-        os.makedirs(temp_dir, exist_ok=True)
-        bootstrap.import_comfy(self.cfg.models_dir, self.cfg.outputs_dir, temp_dir)
+    def initialize_gpu(self) -> None:
         import torch
-        import comfy.utils
-        import comfy.model_management as mm
-        self._cuda = torch.cuda.is_available()
-        self.device_name = torch.cuda.get_device_name(0) if self._cuda else "cpu"
+        from diffusers import QwenImage21Pipeline
 
-        def _interrupt_hook(value, total, preview, node_id=None):
-            mm.throw_exception_if_processing_interrupted()
-        comfy.utils.set_progress_bar_global_hook(_interrupt_hook)
-        from . import rocm_compat
-        rocm_compat.apply()
-        self.models.set_comfy_lists()
-        log.info("comfy ready: device=%s torch=%s", self.device_name, torch.__version__)
+        if not torch.version.hip or not torch.cuda.is_available():
+            raise RuntimeError("Studio requires an available AMD ROCm GPU")
+        arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
+        if arch == "gfx1151":
+            # ROCm 7.2's MIOpen convolution search stalls on Qwen's image VAE.
+            # Native PyTorch convolution keeps the full BF16 decoder on the Radeon.
+            torch.backends.cudnn.enabled = False
+            torch.set_num_threads(min(torch.get_num_threads(), 4))
+        self._cuda = True
+        self.device_name = torch.cuda.get_device_name(0)
+        log.info("%s ready on %s, PyTorch %s, ROCm %s", QwenImage21Pipeline.__name__,
+                 self.device_name, torch.__version__, torch.version.hip)
 
     # ------------------------------------------------------------ settings
     def _load_settings(self) -> dict:
@@ -165,12 +158,11 @@ class Engine:
 
     async def health(self) -> dict:
         m = await self.memory_async()
-        avail = await self.inkling.available(self.http) if self.http else False
         return {"status": self.status, "apiVersion": API_VERSION, "engineVersion": __version__, "pid": os.getpid(),
                 "device": self.device_name, "vramTotalMb": m["vramTotalMb"], "vramUsedMb": m["vramUsedMb"],
                 "vramFreeMb": m["vramFreeMb"], "ramTotalMb": m["ramTotalMb"], "ramUsedMb": m["ramUsedMb"],
                 "modelsDir": self.cfg.models_dir, "outputsDir": self.cfg.outputs_dir,
-                "inklingAvailable": bool(avail), "activeJobId": self.active_job.id if self.active_job else None}
+                "activeJobId": self.active_job.id if self.active_job else None}
 
     # ------------------------------------------------------------ events
     def emit_models_status(self) -> None:
@@ -370,14 +362,6 @@ class Engine:
                 except RuntimeError:
                     return
 
-    async def inkling_loop(self) -> None:
-        while not self.stopped.is_set():
-            try:
-                await self.inkling.refresh(self.http)
-            except Exception:
-                pass
-            await asyncio.sleep(10.0)
-
     def start_parent_watchdog(self, ppid: int) -> None:
         def watch():
             try:
@@ -435,4 +419,4 @@ class Engine:
             self.stopped.set()
 
     def status_ready(self) -> bool:
-        return self.ready.is_set() and self.comfy_error is None
+        return self.ready.is_set() and self.runtime_error is None

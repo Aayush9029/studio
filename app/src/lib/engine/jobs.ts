@@ -5,7 +5,6 @@ import type {
   JobCompletedEvent,
   JobErrorEvent,
   JobProgressEvent,
-  JobStagePreviewEvent,
   JobStartedEvent,
   OutputItem,
   WorkspaceId,
@@ -23,7 +22,6 @@ import { engineHttp, toStudioError } from "./http";
 export interface JobHost {
   started?(e: JobStartedEvent): void;
   progress?(e: JobProgressEvent): void;
-  stagePreview?(e: JobStagePreviewEvent): void;
   completed?(e: JobCompletedEvent): void;
   error?(e: JobErrorEvent): void;
   cancelled?(e: JobCancelledEvent): void;
@@ -38,7 +36,7 @@ export function registerJobHost(ws: WorkspaceId, host: JobHost): () => void {
   };
 }
 
-type JobEvent = JobStartedEvent | JobProgressEvent | JobStagePreviewEvent | JobCompletedEvent | JobErrorEvent | JobCancelledEvent;
+type JobEvent = JobStartedEvent | JobProgressEvent | JobCompletedEvent | JobErrorEvent | JobCancelledEvent;
 
 /** Record newly created outputs immediately and generate missing 512 px grid thumbnails. */
 function recordOutputs(outputs: OutputItem[]): void {
@@ -69,9 +67,6 @@ export function handleJobEvent(ev: JobEvent): void {
       js.progress(ev);
       if (ev.output) recordOutputs([ev.output]);
       host?.progress?.(ev);
-      break;
-    case "job.stage_preview":
-      host?.stagePreview?.(ev);
       break;
     case "job.completed":
       recordOutputs(ev.outputs);

@@ -4,10 +4,8 @@ import type { AppSettings, ThemeName, WorkspaceId } from "../shared/contract";
 import { studio } from "../lib/studio";
 import { useUiStore } from "./ui";
 import { PERSISTED_GENERATE_KEYS, useGenerateStore, type GeneratePersisted } from "./generate";
-import { PERSISTED_EDIT_KEYS, useEditStore, type EditPersisted } from "./edit";
-import { PERSISTED_THREE_KEYS, useThreeStore, type ThreePersisted } from "./three";
 
-const WORKSPACES: readonly WorkspaceId[] = ["generate", "edit", "three", "library"];
+const WORKSPACES: readonly WorkspaceId[] = ["generate", "library"];
 
 function pick<T extends object>(state: T, keys: readonly (keyof T)[]): Partial<T> {
   const out: Partial<T> = {};
@@ -26,7 +24,6 @@ export function resolveTheme(pref: ThemeName | "system", system: ThemeName): The
 export function hydrateFromSettings(s: AppSettings, systemTheme: ThemeName, material: "mica" | "none"): void {
   const ws = WORKSPACES.includes(s.lastWorkspace) ? s.lastWorkspace : "generate";
   const state = asRecord(s.workspaceState);
-  const uiState = asRecord(state.ui);
   useUiStore.setState((u) => ({
     themePref: s.theme,
     systemTheme,
@@ -34,13 +31,10 @@ export function hydrateFromSettings(s: AppSettings, systemTheme: ThemeName, mate
     material,
     sidebarCollapsed: !!s.sidebarCollapsed,
     workspace: ws,
-    ignoreGenerateDrop: !!uiState.ignoreGenerateDrop,
     visited: { ...u.visited, [ws]: true },
     hydrated: true,
   }));
   useGenerateStore.getState().hydrate(asRecord(state.generate) as Partial<GeneratePersisted>);
-  useEditStore.getState().hydrate(asRecord(state.edit) as Partial<EditPersisted>);
-  useThreeStore.getState().hydrate(asRecord(state.three) as Partial<ThreePersisted>);
 }
 
 let timer = 0;
@@ -53,10 +47,7 @@ function snapshot(): Partial<AppSettings> {
     sidebarCollapsed: ui.sidebarCollapsed,
     lastWorkspace: ui.workspace,
     workspaceState: {
-      ui: { ignoreGenerateDrop: ui.ignoreGenerateDrop },
       generate: pick(useGenerateStore.getState(), PERSISTED_GENERATE_KEYS),
-      edit: pick(useEditStore.getState(), PERSISTED_EDIT_KEYS),
-      three: pick(useThreeStore.getState(), PERSISTED_THREE_KEYS),
     },
   };
 }
@@ -80,16 +71,10 @@ export function startPersistence(): () => void {
   lastJson = JSON.stringify(snapshot());
   const unsubs = [
     useUiStore.subscribe((s, p) => {
-      if (s.themePref !== p.themePref || s.sidebarCollapsed !== p.sidebarCollapsed || s.workspace !== p.workspace || s.ignoreGenerateDrop !== p.ignoreGenerateDrop) schedule();
+      if (s.themePref !== p.themePref || s.sidebarCollapsed !== p.sidebarCollapsed || s.workspace !== p.workspace) schedule();
     }),
     useGenerateStore.subscribe((s, p) => {
       if (PERSISTED_GENERATE_KEYS.some((k) => s[k] !== p[k])) schedule();
-    }),
-    useEditStore.subscribe((s, p) => {
-      if (PERSISTED_EDIT_KEYS.some((k) => s[k] !== p[k])) schedule();
-    }),
-    useThreeStore.subscribe((s, p) => {
-      if (PERSISTED_THREE_KEYS.some((k) => s[k] !== p[k])) schedule();
     }),
   ];
   const flush = () => {

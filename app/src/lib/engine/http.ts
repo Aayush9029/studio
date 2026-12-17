@@ -4,11 +4,8 @@ import {
   ENGINE_HTTP,
   type CancelRequest,
   type CancelResponse,
-  type EditRequest,
   type EngineSettings,
   type EngineTelemetry,
-  type EnhanceRequest,
-  type EnhanceResponse,
   type ErrorResponse,
   type Health,
   type JobAccepted,
@@ -17,7 +14,6 @@ import {
   type OutputsResponse,
   type StudioError,
   type T2IRequest,
-  type ThreeDRequest,
   type UnloadRequest,
   type UnloadResponse,
   type UploadJsonRequest,
@@ -80,7 +76,6 @@ export const engineHttp = {
   getSettings: () => request<EngineSettings>("GET", "/api/settings"),
   setSettings: (patch: Partial<EngineSettings>) => request<EngineSettings>("POST", "/api/settings", patch),
   telemetry: () => request<EngineTelemetry>("GET", "/api/telemetry"),
-  enhance: (req: EnhanceRequest) => request<EnhanceResponse>("POST", "/api/enhance-prompt", req),
   upload: (req: UploadJsonRequest) => request<UploadResponse>("POST", "/api/upload", req),
   uploadFile: (file: Blob, filename = "upload.png") => {
     const fd = new FormData();
@@ -88,8 +83,6 @@ export const engineHttp = {
     return request<UploadResponse>("POST", "/api/upload", fd);
   },
   t2i: (req: T2IRequest) => request<JobAccepted>("POST", "/api/generate/t2i", req),
-  edit: (req: EditRequest) => request<JobAccepted>("POST", "/api/generate/edit", req),
-  threeD: (req: ThreeDRequest) => request<JobAccepted>("POST", "/api/generate/3d", req),
   cancel: (req: CancelRequest = {}) => request<CancelResponse>("POST", "/api/cancel", req),
   outputs: (kind: "all" | OutputKind = "all", limit = 200, offset = 0) =>
     request<OutputsResponse>("GET", `/api/outputs?kind=${kind}&limit=${limit}&offset=${offset}`),

@@ -1,44 +1,35 @@
-/* Studio shared contract — apiVersion 1. Do not edit without changing docs/API_CONTRACT.md. */
+/* Studio shared contract — apiVersion 2. Do not edit without changing docs/API_CONTRACT.md. */
 
-export const API_VERSION = 1 as const;
+export const API_VERSION = 2 as const;
 export const ENGINE_HTTP = "http://127.0.0.1:48210";
 export const ENGINE_WS = "ws://127.0.0.1:48210/ws";
-export const BLENDER_HTTP = "http://127.0.0.1:48215";
 export const SEED_MAX = 4294967295;
 export const PREVIEW_MAGIC = 0x50524556; // "PREV" read as big-endian uint32
 export const PREVIEW_HEADER_BYTES = 16;
 
 /* ───────── Enumerations ───────── */
 
-export type FamilyId = "z_image" | "qwen_image" | "pixal3d" | "trellis2" | "birefnet";
+export type FamilyId = "qwen_image_21";
 export type ModelState = "cold" | "warming" | "warm" | "unloading";
-export type ImageModel = "z_image" | "qwen_image";
-export type Engine3D = "pixal3d" | "trellis2";
-export type OutputKind = "image" | "edit" | "3d";
-export type EditMode = "qwen_edit" | "inpaint" | "img2img" | "remove_bg";
-export type Mode3D = "t23d" | "i23d";
-export type JobMode = "t2i" | EditMode | Mode3D;
-export type EnhanceStyle = "photo" | "3d" | "edit";
+export type ImageModel = FamilyId;
+export type OutputKind = "image" | "edit";
+export type JobMode = "t2i" | "img2img";
 export type AutoUnloadMinutes = 0 | 5 | 10 | 15 | 30;
-export type RemeshResolution = 512 | 768 | 1024;
-export type ModelFileRole =
-  | "diffusion" | "text_encoder" | "vae" | "lora"
-  | "preview_decoder" | "vision_encoder" | "geometry" | "matting";
+export type ModelFileRole = "diffusion" | "text_encoder" | "vae";
 export type JobPhase =
   | "enhancing" | "loading" | "encoding" | "sampling"
   | "decoding" | "processing" | "saving" | "saved";
 export type ImageStageId = "prepare" | "sample" | "decode" | "matte";
-export type Stage3DId = "source" | "cutout" | "depth" | "structure" | "shape" | "texture" | "mesh";
-export type StageId = ImageStageId | Stage3DId;
+export type StageId = ImageStageId;
 
 export type ErrorCode =
   | "BAD_REQUEST" | "INVALID_DIMENSIONS" | "UNKNOWN_FAMILY" | "MODEL_FILES_MISSING"
   | "BUSY" | "NOT_FOUND" | "IMAGE_DECODE_FAILED" | "IMAGE_TOO_LARGE"
   | "UNSUPPORTED_MEDIA_TYPE" | "FORBIDDEN_ORIGIN" | "OUT_OF_MEMORY"
-  | "INKLING_UNAVAILABLE" | "SHUTTING_DOWN" | "INTERNAL"
+  | "SHUTTING_DOWN" | "INTERNAL"
   // client / Electron side
   | "ENGINE_UNREACHABLE" | "CORE_FAILED" | "DELETE_FAILED" | "INVALID_PATH"
-  | "BLENDER_UNREACHABLE" | "BLENDER_NOT_INSTALLED" | "BLENDER_IMPORT_FAILED" | "EXPORT_FAILED";
+  | "EXPORT_FAILED";
 
 export interface StudioError { code: ErrorCode; message: string; details?: Record<string, unknown>; }
 export interface ErrorResponse { error: StudioError; }
@@ -47,7 +38,7 @@ export interface ErrorResponse { error: StudioError; }
 
 export interface Health {
   status: "ok" | "starting" | "shutting_down";
-  apiVersion: 1;
+  apiVersion: typeof API_VERSION;
   engineVersion: string;
   pid: number;
   device: string;
@@ -55,7 +46,6 @@ export interface Health {
   ramTotalMb: number; ramUsedMb: number;
   modelsDir: string;
   outputsDir: string;
-  inklingAvailable: boolean;
   activeJobId: string | null;
 }
 
@@ -71,7 +61,6 @@ export interface ModelFile {
 export interface FamilyDefaults {
   steps: number; cfg: number; sampler: string; scheduler: string;
   sizeMultiple: 16 | 32; minSize: number; maxSize: number;
-  maxReferenceImages: number;
 }
 
 export interface ModelFamilyStatus {
@@ -112,8 +101,6 @@ export interface EngineTelemetry extends Telemetry {
 
 /* ───────── Engine: requests ───────── */
 
-export interface EnhanceRequest { idea: string; style: EnhanceStyle; }
-export interface EnhanceResponse { prompt: string; enhanced: boolean; reason?: "INKLING_UNAVAILABLE"; }
 
 export interface UploadJsonRequest { imageBase64: string; filename?: string; }
 export interface UploadResponse { id: string; path: string; width: number; height: number; }
@@ -130,40 +117,8 @@ export interface T2IRequest {
   sampler?: string;
   scheduler?: string;
   batchSize?: number;       // 1..4
-  enhancePrompt?: boolean;
-}
-
-export interface EditRequest {
-  mode: EditMode;
-  imageBase64?: string;     // exactly one of imageBase64 / imagePath
   imagePath?: string;
-  maskBase64?: string;      // inpaint only; white = regenerate
-  referenceImages?: string[]; // qwen_edit only; 0..3 absolute paths
-  prompt?: string;          // required except remove_bg
-  negativePrompt?: string;
-  seed?: number;            // required except remove_bg; -1 = random
-  steps?: number;
-  cfg?: number;
-  sampler?: string;
-  scheduler?: string;
-  denoise?: number;         // inpaint, img2img
-  resolution?: number;      // qwen_edit
-  enhancePrompt?: boolean;
-  sourceId?: string;
-}
-
-export interface ThreeDRequest {
-  mode: Mode3D;
-  engine: Engine3D;
-  prompt?: string;          // t23d
-  imageBase64?: string;     // i23d: exactly one of imageBase64 / imagePath
-  imagePath?: string;
-  seed: number;             // -1 = random
-  enhancePrompt?: boolean;
-  removeBackground?: boolean;
-  targetFaces?: number;     // 100000..700000
-  remeshResolution?: RemeshResolution;
-  sourceId?: string;
+  imageBase64?: string;
 }
 
 export interface JobAccepted { jobId: string; }
@@ -189,30 +144,6 @@ export interface SidecarParams {
   batchSize: number;
 }
 
-export interface MeshInfo {
-  engine: Engine3D;
-  format: "glb";
-  vertices: number;
-  triangles: number;
-  bounds: { min: [number, number, number]; max: [number, number, number] };
-  size: [number, number, number];
-  upAxis: "Y";
-  unit: "m";
-  targetFaces: number;
-  remeshResolution: RemeshResolution;
-  textureSize: number;
-  removeBackground: boolean;
-  hasTexture: boolean;
-}
-
-export interface StageRecord {
-  id: Stage3DId;
-  label: string;
-  status: "done" | "skipped";
-  file: string | null;      // relative to the asset directory, forward slashes
-  elapsedMs: number;
-}
-
 export interface StudioSidecar {
   schemaVersion: 1;
   id: string;
@@ -227,14 +158,14 @@ export interface StudioSidecar {
   width: number | null;
   height: number | null;
   hasAlpha: boolean;
-  model: { family: FamilyId; label: string; files: string[] };
+  model: { family: string; label: string; files: string[] };
   params: SidecarParams;
   inputs: { sourceId: string | null; imagePath: string | null; referencePaths: string[] };
-  mesh: MeshInfo | null;
-  stages: StageRecord[];
+  mesh: null;
+  stages: [];
   preview: string | null;
   favorite: boolean;
-  app: { name: "Studio"; engineVersion: string; apiVersion: 1 };
+  app: { name: "Studio"; engineVersion: string; apiVersion: 1 | typeof API_VERSION };
 }
 
 export interface OutputItem extends StudioSidecar {
@@ -293,19 +224,6 @@ export interface JobProgressEvent extends EventBase {
   output?: OutputItem;
 }
 
-export interface JobStagePreviewEvent extends EventBase {
-  type: "job.stage_preview";
-  jobId: string;
-  stageIndex: number;
-  stageId: Stage3DId;
-  stageLabel: string;
-  status: "done" | "skipped";
-  imagePath: string | null;
-  width: number | null;
-  height: number | null;
-  elapsedMs: number;
-}
-
 export interface JobCompletedEvent extends EventBase {
   type: "job.completed";
   jobId: string;
@@ -335,7 +253,7 @@ export interface ModelsStatusEvent extends EventBase { type: "models.status"; mo
 export type TelemetryEvent = EventBase & EngineTelemetry & { type: "telemetry" };
 
 export type EngineEvent =
-  | JobStartedEvent | JobProgressEvent | JobStagePreviewEvent
+  | JobStartedEvent | JobProgressEvent
   | JobCompletedEvent | JobErrorEvent | JobCancelledEvent
   | ModelsStatusEvent | TelemetryEvent;
 
@@ -412,17 +330,17 @@ export interface CoreTelemetry extends Telemetry {
 /* ───────── Electron ───────── */
 
 export type ThemeName = "zen-light" | "zen-dark";
-export type WorkspaceId = "generate" | "edit" | "three" | "library";
+export type WorkspaceId = "generate" | "library";
 
 export interface StudioPaths {
   root: string; modelsDir: string; outputsDir: string; logsDir: string;
-  userDataDir: string; blenderExe: string | null; coreExe: string;
+  userDataDir: string; coreExe: string;
 }
 
 export interface AppInfo {
   name: "Studio";
   version: string;
-  apiVersion: 1;
+  apiVersion: typeof API_VERSION;
   platform: "win32";
   isDev: boolean;
   material: "mica" | "none";
@@ -441,31 +359,6 @@ export interface EngineProcessStatus {
   exitCode: number | null;
   lastError: string | null;
 }
-
-export interface BlenderStatus {
-  connected: boolean;
-  installed: boolean;
-  blenderVersion: string | null;
-  addonVersion: string | null;
-  busy: boolean;
-  checkedAt: number;           // Unix ms
-}
-
-export interface BlenderImportRequest { path: string; name?: string; autoGround?: boolean; smoothShade?: boolean; }
-export interface BlenderImportResult {
-  ok: true;
-  name: string;
-  objects: string[];
-  collection: string;
-  vertices: number;
-  triangles: number;
-  dimensions: [number, number, number];
-  elapsedMs: number;
-}
-
-export type MeshExportFormat = "glb" | "obj" | "stl" | "fbx" | "blend";
-export interface MeshExportRequest { path: string; format: MeshExportFormat; suggestedName?: string; }
-export interface MeshExportResult { format: MeshExportFormat; output: string; files: string[]; elapsedMs: number; }
 
 export interface LibraryChange { reason: "deleted" | "favorite"; ids: string[]; }
 
@@ -518,13 +411,6 @@ export interface StudioApi {
     writeImage(path: string): Promise<void>;
     writeText(text: string): Promise<void>;
     readImage(): Promise<string | null>;
-  };
-  mesh: { export(req: MeshExportRequest): Promise<MeshExportResult | null> };
-  blender: {
-    getStatus(): Promise<BlenderStatus>;
-    import(req: BlenderImportRequest): Promise<BlenderImportResult>;
-    launch(): Promise<BlenderStatus>;
-    onStatus(cb: (s: BlenderStatus) => void): Unsubscribe;
   };
   settings: {
     get(): Promise<AppSettings>;

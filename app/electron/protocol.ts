@@ -40,8 +40,6 @@ const MIME: Record<string, string> = {
   ".gif": "image/gif",
   ".ico": "image/x-icon",
   ".avif": "image/avif",
-  ".glb": "model/gltf-binary",
-  ".gltf": "model/gltf+json",
   ".bin": "application/octet-stream",
   ".ktx2": "image/ktx2",
   ".hdr": "image/vnd.radiance",
@@ -52,7 +50,7 @@ const MIME: Record<string, string> = {
   ".otf": "font/otf",
 };
 
-const FILE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf"]);
+const FILE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
 export function mimeFor(p: string): string {
   return MIME[path.extname(p).toLowerCase()] ?? "application/octet-stream";

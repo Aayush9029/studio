@@ -9,7 +9,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { ENGINE_HTTP, type EngineProcessStatus, type Health } from "../src/shared/contract";
+import { API_VERSION, ENGINE_HTTP, type EngineProcessStatus, type Health } from "../src/shared/contract";
 import { appendTo, log } from "./log";
 import type { ResolvedConfig } from "./paths";
 
@@ -175,7 +175,7 @@ export class EngineManager {
     }
     this.set({ state: "starting", lastError: null, exitCode: null });
 
-    // Adopt a daemon that already answers with apiVersion 1.
+    // Adopt a daemon that already answers with this API version.
     const existing = await probeHealth();
     if (this.cancelled(token)) {
       // stop()/quit ran while the probe was in flight: it owns the state now; spawn nothing.
@@ -183,7 +183,7 @@ export class EngineManager {
       if (this.status.state === "starting" && !this.child) this.set({ state: "stopped", pid: null });
       return this.getStatus();
     }
-    if (existing && existing.apiVersion === 1) {
+    if (existing && existing.apiVersion === API_VERSION) {
       this.set({
         state: existing.status === "ok" ? "ready" : "starting",
         pid: typeof existing.pid === "number" ? existing.pid : null,
@@ -194,7 +194,10 @@ export class EngineManager {
       if (!this.cancelled(token)) this.watchAdopted();
       return this.getStatus();
     }
-    if (existing) log.warn("engine", `port 48210 answers with apiVersion ${String(existing.apiVersion)}; spawning anyway`);
+    if (existing) {
+      this.set({ state: "stopped", managed: false, pid: null, lastError: "Close the older Studio engine using port 48210 and restart Studio." });
+      return this.getStatus();
+    }
     return this.spawnManaged(token);
   }
 
@@ -213,13 +216,10 @@ export class EngineManager {
       c.engineScript,
       "--host", "127.0.0.1",
       "--port", "48210",
-      "--comfy-dir", c.comfyDir,
       "--models-dir", c.modelsDir,
       "--outputs-dir", c.outputsDir,
       "--state-dir", c.userDataDir,
       "--log-file", path.join(c.logsDir, "engine.log"),
-      "--inkling-url", c.inklingUrl,
-      "--inkling-model", c.inklingModel,
       "--parent-pid", String(process.pid),
     ];
     if (c.devServerUrl) args.push("--allow-origin", new URL(c.devServerUrl).origin);
@@ -267,7 +267,7 @@ export class EngineManager {
       if (child && child.exitCode !== null) return this.getStatus();
       const h = await probeHealth();
       if (gen !== this.generation || this.status.state !== "starting") return this.getStatus();
-      if (h && h.apiVersion === 1 && h.status === "ok") {
+      if (h && h.apiVersion === API_VERSION && h.status === "ok") {
         this.set({ state: "ready", pid: child?.pid ?? h.pid ?? this.status.pid });
         return this.getStatus();
       }
@@ -301,7 +301,7 @@ export class EngineManager {
     const tail = this.stderrTail.trim().split(/\r?\n/).slice(-3).join(" | ");
     const reason =
       exitCode === 3 ? "port 48210 already in use" :
-      exitCode === 4 ? "comfyDir or modelsDir invalid" :
+      exitCode === 4 ? "modelsDir invalid" :
       exitCode === 2 ? "bad arguments" :
       `exited unexpectedly (code ${exitCode ?? "null"}${signal ? `, ${signal}` : ""})`;
     this.set({ state: "crashed", pid: null, exitCode, lastError: tail ? `${reason}: ${tail}` : reason });

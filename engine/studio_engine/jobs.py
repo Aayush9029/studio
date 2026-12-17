@@ -13,16 +13,12 @@ log = logging.getLogger("studio.jobs")
 
 STAGES = {
     "image": [("prepare", "Prepare", False), ("sample", "Sample", True), ("decode", "Decode", False)],
-    "remove_bg": [("prepare", "Prepare", False), ("matte", "Matte", False)],
-    "3d": [("source", "Source", False), ("cutout", "Cutout", False), ("depth", "Depth", False),
-           ("structure", "Structure", False), ("shape", "Shape", False), ("texture", "Texture", False),
-           ("mesh", "Mesh", False)],
 }
 
 
 class Job:
     def __init__(self, engine, *, kind: str, mode: str, model: str, seed: int, batch_size: int,
-                 width, height, stage_key: str, stage_steps: dict | None = None, preview_stages=()):
+                 width, height, stage_key: str, stage_steps: dict | None = None):
         self.engine = engine
         self.id = new_job_id()
         self.kind, self.mode, self.model = kind, mode, model
@@ -32,16 +28,14 @@ class Job:
         for i, (sid, label, prev) in enumerate(STAGES[stage_key]):
             steps = (stage_steps or {}).get(sid)
             self.stages.append({"index": i, "id": sid, "label": label, "steps": steps,
-                                "preview": bool(prev) if stage_key != "3d" else sid in preview_stages})
+                                "preview": bool(prev)})
         self.t0 = time.monotonic()
         self.stage_index = 0
         self.progress_value = 0.0
         self.outputs: list[dict] = []
         self.last_sent_progress: dict | None = None  # newest progress actually broadcast (replayed on reconnect)
         self.cancel_requested = threading.Event()
-        self.enhanced_pending: str | None = None
         self.finished = threading.Event()
-        self.on_cancel_cleanup = None  # callable for 3D asset folder removal
         self._lock = threading.Lock()
         # Terminal-state bookkeeping, only mutated under ``engine.state_lock`` (Engine.finalize_job_once).
         self.terminal = False
@@ -89,9 +83,6 @@ class Job:
                   "batchIndex": int(batch_index), "batchSize": self.batch_size,
                   "stageProgress": round(max(0.0, min(1.0, stage_progress)), 4), "progress": round(p, 4),
                   "elapsedMs": el, "etaMs": eta}
-            if self.enhanced_pending is not None:
-                ev["enhancedPrompt"] = self.enhanced_pending
-                self.enhanced_pending = None
             if output is not None:
                 ev["output"] = output
             return ev
@@ -100,15 +91,6 @@ class Job:
         self.check_cancel()
         self.engine.emit_job_event(self, self.build_progress(stage_index, phase, **kw))
 
-    def stage_preview(self, stage_index: int, status: str, image_path: str | None, elapsed_ms: int,
-                      width: int | None = 512, height: int | None = 512) -> None:
-        st = self.stages[stage_index]
-        self.engine.emit_job_event(self, {
-            "type": "job.stage_preview", "jobId": self.id, "stageIndex": stage_index,
-            "stageId": st["id"], "stageLabel": st["label"], "status": status,
-            "imagePath": image_path, "width": width if image_path else None,
-            "height": height if image_path else None, "elapsedMs": int(elapsed_ms)})
-
     # ------------------------------------------------------------ cancel
     def check_cancel(self) -> None:
         if self.cancel_requested.is_set():
@@ -116,19 +98,6 @@ class Job:
 
     def cancel(self) -> None:
         self.cancel_requested.set()
-        try:
-            import comfy.model_management as mm
-            mm.interrupt_current_processing(True)
-        except Exception:
-            pass
-
-    # ------------------------------------------------------------ run
-    def _cleanup_partial(self) -> None:
-        if self.on_cancel_cleanup:
-            try:
-                self.on_cancel_cleanup()
-            except Exception as ce:
-                log.warning("cancel cleanup failed: %s", ce)
 
     def run(self, fn) -> None:
         """Run ``fn(job)`` on the GPU thread and emit exactly one terminal event.
@@ -145,7 +114,7 @@ class Job:
         try:
             try:
                 import torch
-                with torch.inference_mode():  # same as comfy's executor
+                with torch.inference_mode():
                     fn(self)
                 self.check_cancel()
             except BaseException as e:  # noqa: BLE001 - must catch InterruptProcessingException (BaseException)
@@ -162,7 +131,6 @@ class Job:
             # ``e`` and its traceback are released here.
 
             if outcome == "cancelled":
-                self._cleanup_partial()
                 event = self.cancelled_event(err_stage)
             elif outcome == "error":
                 if err["code"] == "OUT_OF_MEMORY":
@@ -170,8 +138,6 @@ class Job:
                         self.engine.models.unload_all()  # includes gc + allocator flush
                     except Exception as ue:
                         log.warning("unload after OOM failed: %s", ue)
-                if self.kind == "3d":
-                    self._cleanup_partial()
                 event = self.error_event(err, err_stage)
             else:
                 event = self.completed_event()
@@ -180,11 +146,6 @@ class Job:
             if fatal is not None:
                 raise fatal
         finally:
-            try:
-                import comfy.model_management as mm
-                mm.interrupt_current_processing(False)
-            except Exception:
-                pass
             self.finished.set()
 
     @staticmethod

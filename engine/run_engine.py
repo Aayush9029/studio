@@ -14,7 +14,7 @@ if ENGINE_DIR not in sys.path:
 
 from studio_engine import bootstrap  # noqa: E402  (stdlib only)
 
-# ROCm 7.2.1 / runtime environment (bootstrap.ROCM_ENV): must be set before torch or comfy is imported.
+# ROCm 7.2.1 / runtime environment (bootstrap.ROCM_ENV): must be set before torch is imported.
 bootstrap.set_environment()
 
 if __name__ == "__main__":

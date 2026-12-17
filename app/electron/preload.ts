@@ -7,17 +7,12 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "ele
 import type {
   AppInfo,
   AppSettings,
-  BlenderImportRequest,
-  BlenderImportResult,
-  BlenderStatus,
   CoreTelemetry,
   EngineProcessStatus,
   LibraryChange,
   LibraryDeleteResult,
   LibraryScanOptions,
   LibraryScanResult,
-  MeshExportRequest,
-  MeshExportResult,
   ModelScan,
   OutputItem,
   StudioApi,
@@ -181,15 +176,6 @@ const api: StudioApi = {
     writeImage: (path: string) => invoke<void>("studio:clipboard:write-image", path),
     writeText: (text: string) => invoke<void>("studio:clipboard:write-text", text),
     readImage: () => invoke<string | null>("studio:clipboard:read-image"),
-  },
-  mesh: {
-    export: (req: MeshExportRequest) => invoke<MeshExportResult | null>("studio:mesh:export", req),
-  },
-  blender: {
-    getStatus: () => invoke<BlenderStatus>("studio:blender:get-status"),
-    import: (req: BlenderImportRequest) => invoke<BlenderImportResult>("studio:blender:import", req),
-    launch: () => invoke<BlenderStatus>("studio:blender:launch"),
-    onStatus: (cb) => subscribe<BlenderStatus>("studio:evt:blender-status", cb),
   },
   settings: {
     get: () => invoke<AppSettings>("studio:settings:get"),

@@ -10,7 +10,7 @@ import { fail } from "./errors";
 import { log } from "./log";
 
 const THEMES: ReadonlyArray<AppSettings["theme"]> = ["system", "zen-light", "zen-dark"];
-const WORKSPACES: ReadonlyArray<WorkspaceId> = ["generate", "edit", "three", "library"];
+const WORKSPACES: ReadonlyArray<WorkspaceId> = ["generate", "library"];
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",

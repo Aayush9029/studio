@@ -13,8 +13,6 @@ import { EmptyState } from "../ui/misc";
 
 const WS_LABEL: Record<WorkspaceId, string> = {
   generate: "Generate",
-  edit: "Edit",
-  three: "3D",
   library: "Library",
 };
 

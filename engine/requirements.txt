@@ -1,0 +1,9 @@
+# Install the matching AMD ROCm build of PyTorch and torchvision first.
+accelerate==1.16.0
+aiohttp==3.14.5
+diffusers==0.43.0
+huggingface-hub==2.3.0
+Pillow==13.0.0
+psutil==7.2.2
+safetensors==0.8.0
+transformers==5.21.0

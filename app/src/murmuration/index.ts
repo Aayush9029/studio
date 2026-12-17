@@ -1,12 +1,6 @@
-/* Murmuration — public entry (DESIGN_SPEC.md §7.5, §7.9).
-   `createMurmuration` picks WebGL2, then Canvas2D; `prefers-reduced-motion` selects the reduced
-   variant. The backend (and its GPU context) is created lazily on the first `begin()`, so idle
-   workspaces cost nothing at start-up. */
-
 import type { WorkspaceId } from "../shared/contract";
 import { Canvas2DMurmuration } from "./canvas2d";
 import type { Murmuration, MurmurationBackend, MurmurationBeginOptions, MurmurationPhase } from "./types";
-import { WebGLMurmuration } from "./webgl";
 
 export type { Murmuration, MurmurationPhase, MurmurationBeginOptions } from "./types";
 
@@ -15,7 +9,7 @@ export interface MurmurationHandle extends Murmuration {
   refreshTheme(): void;
   setProgress(p: number): void;
   setCrisp(on: boolean): void;
-  readonly backend: "pending" | "webgl2" | "canvas2d" | "reduced" | "none";
+  readonly backend: "pending" | "canvas2d" | "reduced" | "none";
 }
 
 const live = new Set<MurmurationHandle>();
@@ -29,15 +23,6 @@ function ensureThemeObserver(): void {
 
 function prefersReducedMotion(): boolean {
   return typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-/** Set `localStorage["studio.murmuration.force2d"] = "1"` to exercise the Canvas2D fallback. */
-function forced2d(): boolean {
-  try {
-    return localStorage.getItem("studio.murmuration.force2d") === "1";
-  } catch {
-    return false;
-  }
 }
 
 class LazyMurmuration implements MurmurationHandle {
@@ -65,15 +50,8 @@ class LazyMurmuration implements MurmurationHandle {
   private ensure(): MurmurationBackend | null {
     if (this.impl || this.kind === "none") return this.impl;
     const reduced = prefersReducedMotion();
-    let impl: MurmurationBackend | null = null;
-    if (!reduced && !forced2d()) {
-      impl = WebGLMurmuration.create(this.canvas);
-      if (impl) this.kind = "webgl2";
-    }
-    if (!impl) {
-      impl = Canvas2DMurmuration.create(this.canvas, reduced);
-      this.kind = impl ? (reduced ? "reduced" : "canvas2d") : "none";
-    }
+    const impl = Canvas2DMurmuration.create(this.canvas, reduced);
+    this.kind = impl ? (reduced ? "reduced" : "canvas2d") : "none";
     this.impl = impl;
     if (impl) {
       impl.setActive(this.active);

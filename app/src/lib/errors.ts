@@ -25,12 +25,6 @@ export function whisperError(err: StudioError, family?: FamilyId): void {
     case "ENGINE_UNREACHABLE":
       say("Can't reach the engine.", { tone: "error", action: { label: "Restart", run: () => void studio.engine.restart().catch(() => {}) } });
       return;
-    case "BLENDER_UNREACHABLE":
-      say("Blender isn't running.", { tone: "error", action: { label: "Open Blender", run: () => void studio.blender.launch().catch(() => {}) } });
-      return;
-    case "BLENDER_NOT_INSTALLED":
-      say("Needs Blender 5.3.", { tone: "error" });
-      return;
     case "IMAGE_TOO_LARGE":
       say("That image is too large.", { tone: "error" });
       return;

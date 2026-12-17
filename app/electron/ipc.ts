@@ -1,7 +1,6 @@
 /** `ipcMain.handle` for every `StudioApi` invoke channel (API_CONTRACT.md §7.3, §7.4). */
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent } from "electron";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import {
@@ -10,19 +9,15 @@ import {
   ENGINE_WS,
   type AppInfo,
   type LibraryChange,
-  type MeshExportFormat,
-  type MeshExportRequest,
-  type MeshExportResult,
   type OutputItem,
   type StudioSidecar,
   type ThemeName,
 } from "../src/shared/contract";
-import { BlenderBridge, exportWithBlender } from "./blenderBridge";
 import * as core from "./coreBridge";
 import type { EngineManager } from "./engineManager";
 import { fail, requireAbsolute, requireInside, toIpcError } from "./errors";
 import { log } from "./log";
-import { refreshBlenderExe, studioPaths, type ResolvedConfig } from "./paths";
+import { studioPaths, type ResolvedConfig } from "./paths";
 import type { SettingsStore } from "./settings";
 import { systemTheme, type MainWindow } from "./window";
 
@@ -48,10 +43,6 @@ export const CH = {
   clipWriteImage: "studio:clipboard:write-image",
   clipWriteText: "studio:clipboard:write-text",
   clipReadImage: "studio:clipboard:read-image",
-  meshExport: "studio:mesh:export",
-  blenderGetStatus: "studio:blender:get-status",
-  blenderImport: "studio:blender:import",
-  blenderLaunch: "studio:blender:launch",
   settingsGet: "studio:settings:get",
   settingsSet: "studio:settings:set",
 } as const;
@@ -59,7 +50,6 @@ export const CH = {
 export const EVT = {
   windowState: "studio:evt:window-state",
   engineStatus: "studio:evt:engine-status",
-  blenderStatus: "studio:evt:blender-status",
   libraryChanged: "studio:evt:library-changed",
   settingsChanged: "studio:evt:settings-changed",
 } as const;
@@ -68,13 +58,11 @@ export interface IpcContext {
   cfg: ResolvedConfig;
   settings: SettingsStore;
   engine: EngineManager;
-  blender: BlenderBridge;
   window: MainWindow;
   broadcast: (channel: string, payload: unknown) => void;
 }
 
 const THEMES: ReadonlyArray<ThemeName> = ["zen-light", "zen-dark"];
-const EXPORT_FORMATS: ReadonlyArray<MeshExportFormat> = ["glb", "obj", "stl", "fbx", "blend"];
 const SIDECAR_SUFFIX = ".studio.json";
 
 /** Per-file serialisation of read–modify–write sidecar updates. */
@@ -91,13 +79,8 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 let lastSaveDir: string | null = null;
 
-function defaultSaveDir(kind: "image" | "3d"): string {
+function defaultSaveDir(): string {
   if (lastSaveDir && fs.existsSync(lastSaveDir)) return lastSaveDir;
-  if (kind === "3d") {
-    const objects3d = path.join(os.homedir(), "3D Objects");
-    if (fs.existsSync(objects3d)) return objects3d;
-    return app.getPath("documents");
-  }
   return app.getPath("pictures");
 }
 
@@ -109,16 +92,14 @@ function senderWindow(e: IpcMainInvokeEvent): BrowserWindow | undefined {
 export function outputItemFromSidecar(cfg: ResolvedConfig, sidecarPath: string, sidecar: StudioSidecar): OutputItem {
   const dir = path.dirname(sidecarPath);
   const thumb = path.join(cfg.outputsDir, ".cache", "thumbs", `${sidecar.id}.webp`);
-  const previewPath =
-    sidecar.kind === "3d" && typeof sidecar.preview === "string" && sidecar.preview !== "" ? path.join(dir, sidecar.preview) : null;
   return {
     ...sidecar,
     path: path.join(dir, sidecar.file),
     dir,
     sidecarPath,
-    previewPath,
+    previewPath: null,
     thumbPath: fs.existsSync(thumb) ? thumb : null,
-    assetDir: sidecar.kind === "3d" ? dir : null,
+    assetDir: null,
   };
 }
 
@@ -187,41 +168,6 @@ async function decodeViaRenderer(win: BrowserWindow | undefined, file: string): 
     log.warn("clipboard", `renderer decode failed: ${String(err)}`);
     return nativeImage.createEmpty();
   }
-}
-
-async function meshExport(ctx: IpcContext, e: IpcMainInvokeEvent, payload: unknown): Promise<MeshExportResult | null> {
-  if (!payload || typeof payload !== "object") fail("BAD_REQUEST", "expected MeshExportRequest");
-  const req = payload as MeshExportRequest;
-  const input = requireAbsolute(req.path);
-  if (!fs.existsSync(input)) fail("INVALID_PATH", "input file does not exist", { path: input });
-  if (!EXPORT_FORMATS.includes(req.format)) fail("BAD_REQUEST", "invalid format", { field: "format" });
-  if (req.suggestedName !== undefined && typeof req.suggestedName !== "string") fail("BAD_REQUEST", "suggestedName must be a string");
-  if (req.format !== "glb" && !(await refreshBlenderExe(ctx.cfg, true))) fail("BLENDER_NOT_INSTALLED", "Blender executable not found");
-
-  const stem = (req.suggestedName ? path.parse(path.basename(req.suggestedName)).name : "") || path.parse(input).name;
-  const defaultPath = path.join(defaultSaveDir("3d"), `${stem}.${req.format}`);
-  const win = senderWindow(e);
-  const opts: Electron.SaveDialogOptions = {
-    title: "Export mesh",
-    defaultPath,
-    filters: [{ name: req.format.toUpperCase(), extensions: [req.format] }],
-  };
-  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
-  if (res.canceled || !res.filePath) return null;
-  let output = res.filePath;
-  if (path.extname(output).toLowerCase() !== `.${req.format}`) output += `.${req.format}`;
-  lastSaveDir = path.dirname(output);
-
-  if (req.format === "glb") {
-    const started = Date.now();
-    try {
-      await fs.promises.copyFile(input, output);
-    } catch (err) {
-      fail("EXPORT_FAILED", `copy failed: ${String(err)}`, { exitCode: null, exportCode: "COPY_FAILED" });
-    }
-    return { format: "glb", output, files: [output], elapsedMs: Date.now() - started };
-  }
-  return exportWithBlender(ctx.cfg, input, output, req.format);
 }
 
 function handle(channel: string, fn: (e: IpcMainInvokeEvent, payload: unknown) => unknown): void {
@@ -331,13 +277,12 @@ export function registerIpc(ctx: IpcContext): void {
     if (!fs.existsSync(file)) fail("INVALID_PATH", "file does not exist", { path: file });
     if (suggestedName !== undefined && typeof suggestedName !== "string") fail("BAD_REQUEST", "suggestedName must be a string");
     const ext = path.extname(file);
-    const is3d = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".blend"].includes(ext.toLowerCase());
     let name = suggestedName ? path.basename(suggestedName) : path.basename(file);
     if (path.extname(name) === "") name += ext;
     const win = senderWindow(e);
     const opts: Electron.SaveDialogOptions = {
       title: "Save a copy",
-      defaultPath: path.join(defaultSaveDir(is3d ? "3d" : "image"), name),
+      defaultPath: path.join(defaultSaveDir(), name),
       filters: ext ? [{ name: ext.slice(1).toUpperCase(), extensions: [ext.slice(1)] }] : [],
     };
     const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
@@ -365,11 +310,7 @@ export function registerIpc(ctx: IpcContext): void {
     return img.isEmpty() ? null : img.toDataURL();
   });
 
-  handle(CH.meshExport, (e, payload) => meshExport(ctx, e, payload));
 
-  handle(CH.blenderGetStatus, () => ctx.blender.getStatus());
-  handle(CH.blenderImport, (_e, req) => ctx.blender.import(req));
-  handle(CH.blenderLaunch, () => ctx.blender.launch());
 
   handle(CH.settingsGet, () => ctx.settings.get());
   handle(CH.settingsSet, (_e, patch) => ctx.settings.set(patch));

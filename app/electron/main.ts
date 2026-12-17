@@ -2,7 +2,6 @@
 import { app, BrowserWindow, nativeTheme, session } from "electron";
 import path from "node:path";
 
-import { BlenderBridge } from "./blenderBridge";
 import { EngineManager } from "./engineManager";
 import { EVT, registerIpc } from "./ipc";
 import { flushLogs, initLog, log } from "./log";
@@ -29,12 +28,11 @@ async function bootstrap(): Promise<void> {
   log.info("main", `Studio ${app.getVersion()} starting (pid ${process.pid}, dev=${cfg.devServerUrl !== null})`);
   log.info(
     "main",
-    `python=${cfg.pythonExe} comfy=${cfg.comfyDir} models=${cfg.modelsDir} outputs=${cfg.outputsDir} core=${cfg.coreExe} blender=${cfg.blenderExe ?? "-"}`,
+    `python=${cfg.pythonExe} models=${cfg.modelsDir} outputs=${cfg.outputsDir} core=${cfg.coreExe}`,
   );
 
   const settings = new SettingsStore(cfg.userDataDir);
   const engine = new EngineManager(cfg);
-  const blender = new BlenderBridge(cfg);
   const mainWindow = new MainWindow(cfg, settings);
 
   const broadcast = (channel: string, payload: unknown): void => {
@@ -43,11 +41,9 @@ async function bootstrap(): Promise<void> {
     }
   };
   engine.onStatus((s) => broadcast(EVT.engineStatus, s));
-  blender.onStatus((s) => broadcast(EVT.blenderStatus, s));
   settings.onChanged((s) => broadcast(EVT.settingsChanged, s));
   mainWindow.onState((s) => {
     broadcast(EVT.windowState, s);
-    blender.setFocused(s.focused);
   });
 
   // ── Quit: never leave an orphaned engine (and its GPU memory) behind ──────
@@ -66,7 +62,6 @@ async function bootstrap(): Promise<void> {
     quitting = true;
     mainWindow.saveBounds();
     settings.flush();
-    blender.stopPolling();
     const hardStop = setTimeout(() => {
       engine.killSync();
       finalQuit();
@@ -106,7 +101,7 @@ async function bootstrap(): Promise<void> {
   });
 
   installProtocol(cfg);
-  registerIpc({ cfg, settings, engine, blender, window: mainWindow, broadcast });
+  registerIpc({ cfg, settings, engine, window: mainWindow, broadcast });
 
   nativeTheme.on("updated", () => {
     // Follow the OS only while the stored preference is "system".
@@ -114,6 +109,5 @@ async function bootstrap(): Promise<void> {
   });
 
   mainWindow.create();
-  blender.startPolling();
   if (process.env.STUDIO_ENGINE_AUTOSTART !== "0") void engine.start();
 }

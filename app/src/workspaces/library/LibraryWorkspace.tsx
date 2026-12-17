@@ -1,11 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent } from "react";
-import { Box, Brush, Check, Copy, FolderOpen, Heart, RotateCcw, Search, Trash2 } from "lucide-react";
+import { ImagePlus, Check, Copy, FolderOpen, Heart, RotateCcw, Search, Trash2 } from "lucide-react";
 import type { OutputItem } from "../../shared/contract";
 import { useDragStore } from "../../stores/drag";
-import { useEngineStore } from "../../stores/engine";
 import { filterItems, useLibraryStore, type LibraryFilter } from "../../stores/library";
 import { registerCommands } from "../../lib/commands";
-import { copyImage, deleteItems, makeIn3D, openHome, openInEdit, reusePromptAndSeed, reveal, saveCopy, sendToBlender, toggleFavorite } from "../../lib/actions";
+import { copyImage, deleteItems, openHome, useAsReference, reusePromptAndSeed, reveal, saveCopy, toggleFavorite } from "../../lib/actions";
 import { imagePathOf, thumbnailUrl, thumbUrl } from "../../lib/images";
 import { truncate } from "../../lib/format";
 import { useConfirm } from "../../lib/useConfirm";
@@ -48,7 +47,7 @@ function layoutMasonry(items: OutputItem[], width: number): Masonry {
   for (const item of items) {
     let c = 0;
     for (let i = 1; i < cols; i++) if (heights[i] < heights[c]) c = i;
-    const ratio = item.kind === "3d" || !item.width || !item.height ? 1 : item.height / item.width;
+    const ratio = !item.width || !item.height ? 1 : item.height / item.width;
     const h = Math.round(colW * ratio);
     columns[c].push(placed.length);
     placed.push({ item, x: PAD_X + c * (colW + GAP), y: heights[c], w: colW, h });
@@ -88,8 +87,7 @@ function visibleRange(m: Masonry, lo: number, hi: number): Placed[] {
 const FILTERS: { id: LibraryFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "image", label: "Images" },
-  { id: "edit", label: "Edits" },
-  { id: "3d", label: "3D" },
+  { id: "edit", label: "Past edits" },
 ];
 
 export default function LibraryWorkspace({ active }: { active: boolean }) {
@@ -144,7 +142,6 @@ export default function LibraryWorkspace({ active }: { active: boolean }) {
   // ───────── Selection / actions ─────────
   const { armed, press, disarm } = useConfirm(3000);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; item: OutputItem } | null>(null);
-  const blenderConnected = useEngineStore((s) => !!s.blender?.connected);
   const selectedItems = useMemo(() => items.filter((i) => selection.has(i.id)), [items, selection]);
 
   const onTileClick = useCallback(
@@ -374,12 +371,8 @@ export default function LibraryWorkspace({ active }: { active: boolean }) {
                 { id: "reuse", icon: RotateCcw, label: "Reuse prompt and seed", onSelect: () => reusePromptAndSeed(ctxMenu.item) },
                 ...(imagePathOf(ctxMenu.item)
                   ? [
-                      { id: "edit", icon: Brush, label: "Edit in canvas", onSelect: () => openInEdit(ctxMenu.item) },
-                      { id: "3d", icon: Box, label: "Make 3D", onSelect: () => makeIn3D(ctxMenu.item) },
+                      { id: "edit", icon: ImagePlus, label: "Use as reference", onSelect: () => useAsReference(ctxMenu.item) },
                     ]
-                  : []),
-                ...(ctxMenu.item.kind === "3d"
-                  ? [{ id: "blender", label: "Send to Blender", disabled: !blenderConnected, disabledReason: "Blender not running", onSelect: () => void sendToBlender(ctxMenu.item) }]
                   : []),
                 "separator",
                 ...(imagePathOf(ctxMenu.item) ? [{ id: "copy", icon: Copy, label: "Copy image", onSelect: () => void copyImage(ctxMenu.item) }] : []),
@@ -475,11 +468,6 @@ const Tile = memo(function Tile({
         className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100"
         style={{ background: "linear-gradient(to top, var(--scrim), transparent)" }}
       />
-      {item.kind === "3d" && (
-        <span className="glass pointer-events-none absolute bottom-2 left-2 flex h-6 w-6 items-center justify-center rounded-full text-ink">
-          <Box size={14} strokeWidth={1.75} absoluteStrokeWidth />
-        </span>
-      )}
       {selectMode && (
         <span
           aria-hidden

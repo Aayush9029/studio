@@ -10,6 +10,7 @@ import traceback
 
 from aiohttp import web
 
+from . import API_VERSION
 from .errors import ApiError, bad
 from .families import FAMILIES, FAMILY_ORDER
 from .jobs import Job
@@ -204,7 +205,7 @@ def make_middleware(engine, allowed_origins: set[str], port: int):
         return _finish(resp, cors)
 
     def _finish(resp, cors):
-        resp.headers["X-Studio-Api"] = "1"
+        resp.headers["X-Studio-Api"] = str(API_VERSION)
         for k, v in cors.items():
             resp.headers[k] = v
         return resp
@@ -224,8 +225,8 @@ class Api:
                 await asyncio.wait_for(self.e.ready.wait(), timeout=60)
             except asyncio.TimeoutError:
                 raise ApiError("INTERNAL", "engine is still starting")
-        if self.e.comfy_error:
-            raise ApiError("INTERNAL", f"comfy failed to load: {self.e.comfy_error}")
+        if self.e.runtime_error:
+            raise ApiError("INTERNAL", f"ROCm runtime failed to load: {self.e.runtime_error}")
 
     # --- status
     async def health(self, request):
@@ -261,17 +262,6 @@ class Api:
 
     async def telemetry(self, request):
         return _json(self.e.telemetry(await self.e.memory_async()))
-
-    async def enhance(self, request):
-        d = await _body(request)
-        idea = _get_str(d, "idea", required=True, lo=1, hi=2000)
-        style = d.get("style")
-        if style not in ("photo", "3d", "edit"):
-            raise bad("style", "style must be photo, 3d or edit")
-        text, ok = await self.e.inkling.enhance_async(self.e.http, idea, style)
-        if ok:
-            return _json({"prompt": text, "enhanced": True})
-        return _json({"prompt": idea, "enhanced": False, "reason": "INKLING_UNAVAILABLE"})
 
     async def upload(self, request):
         data = None
@@ -312,8 +302,8 @@ class Api:
         self.e.ensure_idle()
         prompt = _get_str(d, "prompt", required=True, lo=1, hi=4000)
         negative = _get_str(d, "negativePrompt", hi=4000)
-        fam = d.get("model")
-        if fam not in ("z_image", "qwen_image"):
+        fam = d.get("model", FAMILY_ORDER[0])
+        if fam not in FAMILY_ORDER:
             raise ApiError("UNKNOWN_FAMILY", f"unknown image model {fam!r}", {"field": "model"})
         mult = FAMILIES[fam]["defaults"]["sizeMultiple"]
         dims = {}
@@ -330,119 +320,18 @@ class Api:
             "prompt": prompt, "negativePrompt": negative, "model": fam, "width": dims["width"],
             "height": dims["height"], "steps": _get_int(d, "steps", FAMILIES[fam]["defaults"]["steps"], 1, 50),
             "cfg": _get_num(d, "cfg", 1.0, 1.0, 10.0), "batchSize": _get_int(d, "batchSize", 1, 1, 4),
-            "enhancePrompt": _get_bool(d, "enhancePrompt", False),
         }
         req["sampler"], req["scheduler"] = _sampler_sched(self.e, d, fam)
         _require_complete(self.e, fam)
+        reference = None
+        if "imagePath" in d or "imageBase64" in d:
+            reference = await _in_thread(lambda: _source_image(d, max_side=8192))
+        req["image"] = reference
+        req["imagePath"] = d.get("imagePath")
         from .pipelines.t2i import run_t2i
-        job = Job(self.e, kind="image", mode="t2i", model=fam, seed=resolve_seed(seed), batch_size=req["batchSize"],
+        job = Job(self.e, kind="image", mode="img2img" if reference else "t2i", model=fam, seed=resolve_seed(seed), batch_size=req["batchSize"],
                   width=req["width"], height=req["height"], stage_key="image", stage_steps={"sample": req["steps"]})
         jid = self.e.start_job(job, lambda j: run_t2i(j, req), req)
-        return _json({"jobId": jid}, 202)
-
-    async def edit(self, request):
-        d = await _body(request)
-        await self._ready()
-        self.e.ensure_idle()
-        mode = d.get("mode")
-        if mode not in ("qwen_edit", "inpaint", "img2img", "remove_bg"):
-            raise bad("mode", "mode must be qwen_edit, inpaint, img2img or remove_bg")
-        fam = {"qwen_edit": "qwen_image", "inpaint": "z_image", "img2img": "z_image", "remove_bg": "birefnet"}[mode]
-        req: dict = {"mode": mode, "sourceId": _get_str(d, "sourceId", hi=64) or None,
-                     "imagePath": d.get("imagePath") if d.get("imagePath") is not None else None}
-        sampling = mode != "remove_bg"
-        if sampling:
-            req["prompt"] = _get_str(d, "prompt", required=True, lo=1, hi=4000)
-            req["negativePrompt"] = _get_str(d, "negativePrompt", hi=4000)
-            seed = _get_seed(d)
-            req["steps"] = _get_int(d, "steps", 8 if mode == "qwen_edit" else 9, 1, 50)
-            req["cfg"] = _get_num(d, "cfg", 1.0, 1.0, 10.0)
-            req["sampler"], req["scheduler"] = _sampler_sched(self.e, d, "qwen_image" if mode == "qwen_edit" else "z_image")
-            req["enhancePrompt"] = _get_bool(d, "enhancePrompt", False)
-        else:
-            seed = 0
-        if mode in ("inpaint", "img2img"):
-            req["denoise"] = _get_num(d, "denoise", 0.85 if mode == "inpaint" else 0.60, 0.05, 1.0)
-        if mode == "qwen_edit":
-            r = _get_int(d, "resolution", 1024, 512, 2048)
-            if r % 32:
-                raise bad("resolution", "resolution must be a multiple of 32")
-            req["resolution"] = r
-            refs = d.get("referenceImages") or []
-            if not isinstance(refs, list) or not all(isinstance(x, str) for x in refs):
-                raise bad("referenceImages", "referenceImages must be an array of absolute paths")
-            if len(refs) > 3:
-                raise bad("referenceImages", "at most 3 reference images")
-            req["referenceImages"] = list(refs)
-        max_side = 2048 if mode in ("inpaint", "img2img") else 8192
-        img = await _in_thread(lambda: _source_image(d, max_side=max_side))
-        req["_image"] = img
-        if mode == "inpaint":
-            if d.get("maskBase64") is None:
-                raise bad("maskBase64", "maskBase64 is required for inpaint")
-            mask = await _in_thread(lambda: decode_image(b64_to_bytes(d["maskBase64"], "maskBase64"),
-                                                         field="maskBase64", keep_alpha=False).convert("L"))
-            if mask.size != img.size:
-                raise bad("maskBase64", f"mask is {mask.size[0]}x{mask.size[1]}, image is {img.width}x{img.height}")
-            if mask.getextrema()[1] == 0:
-                raise bad("maskBase64", "mask is entirely black")
-            req["_mask"] = mask
-        if mode == "qwen_edit":
-            req["_references"] = list(await asyncio.gather(
-                *(_in_thread(load_image_path, p, "referenceImages") for p in req["referenceImages"])))
-        _require_complete(self.e, fam)
-        from .pipelines import edit as ed
-        fn = {"qwen_edit": ed.run_qwen_edit, "inpaint": ed.run_zimage_edit, "img2img": ed.run_zimage_edit,
-              "remove_bg": ed.run_remove_bg}[mode]
-        if mode == "remove_bg":
-            job = Job(self.e, kind="edit", mode=mode, model=fam, seed=0, batch_size=1, width=img.width,
-                      height=img.height, stage_key="remove_bg")
-        else:
-            w, h = (img.width, img.height) if mode != "qwen_edit" else (None, None)
-            job = Job(self.e, kind="edit", mode=mode, model=fam, seed=resolve_seed(seed), batch_size=1, width=w,
-                      height=h, stage_key="image", stage_steps={"sample": req["steps"]})
-        jid = self.e.start_job(job, lambda j: fn(j, req), req)
-        return _json({"jobId": jid}, 202)
-
-    async def gen3d(self, request):
-        d = await _body(request)
-        await self._ready()
-        self.e.ensure_idle()
-        mode = d.get("mode")
-        if mode not in ("t23d", "i23d"):
-            raise bad("mode", "mode must be t23d or i23d")
-        eng3d = d.get("engine")
-        if eng3d not in ("pixal3d", "trellis2"):
-            raise ApiError("UNKNOWN_FAMILY", f"unknown 3D engine {eng3d!r}", {"field": "engine"})
-        seed = _get_seed(d)
-        req = {"mode": mode, "engine": eng3d, "sourceId": _get_str(d, "sourceId", hi=64) or None,
-               "removeBackground": _get_bool(d, "removeBackground", True),
-               "targetFaces": _get_int(d, "targetFaces", 300000, 100000, 700000),
-               "enhancePrompt": _get_bool(d, "enhancePrompt", False) if mode == "t23d" else False,
-               "imagePath": None}
-        rr = _get_int(d, "remeshResolution", 512, 512, 1024)
-        if rr not in (512, 768, 1024):
-            raise bad("remeshResolution", "remeshResolution must be 512, 768 or 1024")
-        req["remeshResolution"] = rr
-        if mode == "t23d":
-            req["prompt"] = _get_str(d, "prompt", required=True, lo=1, hi=4000)
-            if d.get("imageBase64") is not None or d.get("imagePath") is not None:
-                raise bad("imageBase64", "t23d takes no image")
-        else:
-            req["prompt"] = ""
-            req["_image"] = await _in_thread(lambda: _source_image(d, max_side=8192))
-            req["imagePath"] = d.get("imagePath")
-        need = [eng3d] + (["birefnet"] if req["removeBackground"] else []) + (["z_image"] if mode == "t23d" else [])
-        _require_complete(self.e, *need)
-        from .pipelines.mesh3d import run_3d, stage_steps
-        steps = stage_steps()
-        preview_stages = ()
-        if mode == "t23d":
-            steps["source"] = 9
-            preview_stages = ("source",)
-        job = Job(self.e, kind="3d", mode=mode, model=eng3d, seed=resolve_seed(seed), batch_size=1, width=None,
-                  height=None, stage_key="3d", stage_steps=steps, preview_stages=preview_stages)
-        jid = self.e.start_job(job, lambda j: run_3d(j, req), req)
         return _json({"jobId": jid}, 202)
 
     async def cancel(self, request):
@@ -460,8 +349,8 @@ class Api:
     async def outputs(self, request):
         q = request.query
         kind = q.get("kind", "all")
-        if kind not in ("all", "image", "edit", "3d"):
-            raise bad("kind", "kind must be all, image, edit or 3d")
+        if kind not in ("all", "image", "edit"):
+            raise bad("kind", "kind must be all, image or edit")
         try:
             limit = int(q.get("limit", "200"))
             offset = int(q.get("offset", "0"))
@@ -494,11 +383,8 @@ def build_app(engine, extra_origins=()) -> web.Application:
     r.add_get("/api/settings", a.get_settings)
     r.add_post("/api/settings", a.post_settings)
     r.add_get("/api/telemetry", a.telemetry)
-    r.add_post("/api/enhance-prompt", a.enhance)
     r.add_post("/api/upload", a.upload)
     r.add_post("/api/generate/t2i", a.t2i)
-    r.add_post("/api/generate/edit", a.edit)
-    r.add_post("/api/generate/3d", a.gen3d)
     r.add_post("/api/cancel", a.cancel)
     r.add_post("/api/shutdown", a.shutdown)
     r.add_get("/api/outputs", a.outputs)

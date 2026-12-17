@@ -32,7 +32,6 @@ export function parsePreview(buf: ArrayBuffer): PreviewFrame | null {
 const KNOWN_TYPES = new Set([
   "job.started",
   "job.progress",
-  "job.stage_preview",
   "job.completed",
   "job.error",
   "job.cancelled",
@@ -141,8 +140,7 @@ class EngineSocket {
           this.reconcilePending = false;
           reconcileActiveJob(ev.activeJobId);
         }
-        // Inkling availability is cached by the engine for 10 s; re-read health every 20 s while the
-        // window is visible (an unhealthy engine is re-checked on every snapshot regardless).
+        // Refresh process health while the socket is connected.
         const h = useEngineStore.getState().health;
         if (!h || h.status !== "ok") void this.refreshHealth();
         else if (!document.hidden && performance.now() - this.lastHealthAt >= 20_000) void this.refreshHealth();

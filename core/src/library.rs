@@ -34,7 +34,6 @@ pub const THUMB_QUALITY: f32 = 82.0;
 pub enum Kind {
     Image,
     Edit,
-    ThreeD,
 }
 
 impl Kind {
@@ -42,7 +41,6 @@ impl Kind {
         match s {
             "image" => Some(Kind::Image),
             "edit" => Some(Kind::Edit),
-            "3d" => Some(Kind::ThreeD),
             _ => None,
         }
     }
@@ -50,17 +48,15 @@ impl Kind {
         match self {
             Kind::Image => "images",
             Kind::Edit => "edits",
-            Kind::ThreeD => "3d",
         }
     }
     /// Lower-case extension of the primary file a sidecar of this kind owns.
     pub fn primary_ext(self) -> &'static str {
         match self {
-            Kind::ThreeD => "glb",
             Kind::Image | Kind::Edit => "png",
         }
     }
-    pub const ALL: [Kind; 3] = [Kind::Image, Kind::Edit, Kind::ThreeD];
+    pub const ALL: [Kind; 2] = [Kind::Image, Kind::Edit];
 }
 
 #[derive(Debug, Clone)]
@@ -127,10 +123,7 @@ pub struct Item {
 
 impl Item {
     pub fn thumb_source(&self) -> Option<&Path> {
-        match self.kind {
-            Kind::ThreeD => self.preview.as_deref().filter(|p| p.is_file()),
-            _ => Some(self.path.as_path()),
-        }
+        Some(self.path.as_path())
     }
 
     /// `OutputItem`: every sidecar field plus the resolved absolute fields (§5.3).
@@ -145,7 +138,7 @@ impl Item {
         m.insert("thumbPath".into(), thumb.map(|t| json!(path_str(&t))).unwrap_or(Value::Null));
         m.insert(
             "assetDir".into(),
-            if self.kind == Kind::ThreeD { json!(path_str(&self.dir)) } else { Value::Null },
+            Value::Null,
         );
         Value::Object(m)
     }
@@ -178,10 +171,7 @@ pub fn parse_sidecar(sidecar: &Path) -> Result<Item, (&'static str, String)> {
     if !path.is_file() {
         return Err((code::FILE_NOT_FOUND, format!("primary file missing: {}", path_str(&path))));
     }
-    let preview = match (kind, raw.get("preview").and_then(Value::as_str)) {
-        (Kind::ThreeD, Some(p)) if is_plain_file_name(p) => Some(dir.join(p)),
-        _ => None,
-    };
+    let preview = None;
     Ok(Item { raw, id, kind, created_ms, path, dir, sidecar: sidecar.to_path_buf(), preview })
 }
 
@@ -195,7 +185,7 @@ pub fn run(p: &Parsed) -> Outcome {
         None | Some("all") => {}
         Some(k) => match Kind::parse(k) {
             Some(k) => opts.kind = Some(k),
-            None => return Outcome::err(CoreError::usage(format!("invalid --kind '{k}' (all|image|edit|3d)"))),
+            None => return Outcome::err(CoreError::usage(format!("invalid --kind '{k}' (all|image|edit)"))),
         },
     }
     opts.thumbs = p.has("--thumbs");
@@ -311,8 +301,7 @@ pub fn scan(root: &Path, opts: &ScanOpts) -> LibraryScanResult {
                     return true;
                 }
                 let name = e.file_name().to_string_lossy();
-                // Hidden folders are never scanned; 3D `stages\` only hold pipeline intermediates.
-                !(name.starts_with('.') || (kind == Kind::ThreeD && name.eq_ignore_ascii_case("stages")))
+                !name.starts_with('.')
             })
             .filter_map(Result::ok)
             .filter(|e| e.file_type().is_file())
@@ -682,8 +671,8 @@ pub mod tests {
         let tmp = fixture();
         let res = scan(tmp.path(), &ScanOpts::default());
         let ids: Vec<&str> = res.items.iter().map(|i| i["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, vec!["dddddddd00000004", "0000000000000002", "aaaaaaaa00000001", "eeeeeeee00000005", "ffffffff00000006"]);
-        assert_eq!(res.total, 5);
+        assert_eq!(ids, vec!["dddddddd00000004", "0000000000000002", "aaaaaaaa00000001"]);
+        assert_eq!(res.total, 3);
         assert_eq!(res.orphans.len(), 1);
         assert!(res.orphans[0].ends_with("20261125_150000_ab12cd34.png"));
         let codes: Vec<&str> = res.invalid.iter().map(|i| i.code.as_str()).collect();
@@ -696,9 +685,6 @@ pub mod tests {
         assert!(img["sidecarPath"].as_str().unwrap().ends_with(".studio.json"));
         assert!(img["assetDir"].is_null() && img["previewPath"].is_null() && img["thumbPath"].is_null());
         assert_eq!(img["params"]["steps"], 9);
-        let three = &res.items[3];
-        assert_eq!(three["assetDir"], three["dir"]);
-        assert!(three["previewPath"].as_str().unwrap().ends_with("preview.webp"));
         // Sidecar field order preserved, resolved fields appended.
         let keys: Vec<&String> = img.as_object().unwrap().keys().collect();
         assert_eq!(keys[0], "schemaVersion");
@@ -708,11 +694,11 @@ pub mod tests {
     #[test]
     fn filters_and_pages() {
         let tmp = fixture();
-        let r = scan(tmp.path(), &ScanOpts { kind: Some(Kind::ThreeD), ..Default::default() });
-        assert_eq!(r.total, 2);
+        let r = scan(tmp.path(), &ScanOpts { kind: Some(Kind::Edit), ..Default::default() });
+        assert_eq!(r.total, 1);
         assert!(r.orphans.is_empty());
         let r = scan(tmp.path(), &ScanOpts { limit: Some(2), offset: 1, ..Default::default() });
-        assert_eq!(r.total, 5);
+        assert_eq!(r.total, 3);
         let ids: Vec<&str> = r.items.iter().map(|i| i["id"].as_str().unwrap()).collect();
         assert_eq!(ids, vec!["0000000000000002", "aaaaaaaa00000001"]);
         let r = scan(tmp.path(), &ScanOpts { since_ms: parse_iso_ms("2026-11-25T00:00:00Z"), ..Default::default() });
@@ -729,15 +715,11 @@ pub mod tests {
         let opts = ScanOpts { thumbs: true, thumb_size: 32, ..Default::default() };
         let r = scan(tmp.path(), &opts);
         assert!(r.thumbs.failed.is_empty(), "{:?}", r.thumbs.failed);
-        assert_eq!(r.thumbs.generated, 4); // 2 images, 1 edit, 1 3D with preview
+        assert_eq!(r.thumbs.generated, 3);
         assert_eq!(r.thumbs.up_to_date, 0);
         for it in &r.items {
             let id = it["id"].as_str().unwrap();
-            if id == "ffffffff00000006" {
-                assert!(it["thumbPath"].is_null());
-            } else {
-                assert!(it["thumbPath"].as_str().unwrap().ends_with(&format!("{id}.webp")));
-            }
+            assert!(it["thumbPath"].as_str().unwrap().ends_with(&format!("{id}.webp")));
         }
         let t = thumbs_dir(tmp.path());
         let bytes = std::fs::read(t.join("aaaaaaaa00000001.webp")).unwrap();
@@ -753,7 +735,7 @@ pub mod tests {
 
         let r2 = scan(tmp.path(), &opts);
         assert_eq!(r2.thumbs.generated, 0);
-        assert_eq!(r2.thumbs.up_to_date, 4);
+        assert_eq!(r2.thumbs.up_to_date, 3);
     }
 
     #[test]
@@ -832,7 +814,7 @@ pub mod tests {
         assert!(make_dir_link(&tmp.path().join(".cache"), outside.path()));
         let r = scan(tmp.path(), &ScanOpts { thumbs: true, thumb_size: 32, ..Default::default() });
         assert_eq!(r.thumbs.generated, 0);
-        assert_eq!(r.thumbs.failed.len(), 4, "every item with a source reports the rejected cache");
+        assert_eq!(r.thumbs.failed.len(), 3, "every item with a source reports the rejected cache");
         assert!(r.thumbs.failed.iter().all(|f| f.message.starts_with("OUTSIDE_ROOT")));
         assert!(r.items.iter().all(|i| i["thumbPath"].is_null()));
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0, "nothing written outside the root");

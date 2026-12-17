@@ -1,1 +1,1 @@
-"""Generation pipelines: t2i, edit, mesh3d."""
+"""Local text-to-image and image-to-image generation."""

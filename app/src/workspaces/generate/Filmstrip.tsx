@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, Brush, Copy, FolderOpen, RotateCcw, Trash2, X } from "lucide-react";
+import { ImagePlus, Copy, FolderOpen, RotateCcw, Trash2, X } from "lucide-react";
 import type { OutputItem } from "../../shared/contract";
 import { useDragStore } from "../../stores/drag";
 import { useLibraryStore } from "../../stores/library";
 import { useGenerateStore } from "../../stores/generate";
 import { useJobStore } from "../../stores/job";
 import { useQueueStore } from "../../stores/queue";
-import { copyImage, deleteItems, makeIn3D, openInEdit, reusePromptAndSeed, reveal } from "../../lib/actions";
+import { copyImage, deleteItems, useAsReference, reusePromptAndSeed, reveal } from "../../lib/actions";
 import { imagePathOf, thumbUrl } from "../../lib/images";
 import { truncate } from "../../lib/format";
 import { IconButton } from "../../components/ui/IconButton";
@@ -126,8 +126,7 @@ export function Filmstrip({ hidden }: { hidden: boolean }) {
           menu
             ? [
                 { id: "reuse", icon: RotateCcw, label: "Reuse prompt and seed", onSelect: () => reusePromptAndSeed(menu.item) },
-                { id: "edit", icon: Brush, label: "Edit in canvas", onSelect: () => openInEdit(menu.item) },
-                { id: "3d", icon: Box, label: "Make 3D", onSelect: () => makeIn3D(menu.item) },
+                { id: "edit", icon: ImagePlus, label: "Use as reference", onSelect: () => useAsReference(menu.item) },
                 { id: "copy", icon: Copy, label: "Copy image", onSelect: () => void copyImage(menu.item) },
                 { id: "reveal", icon: FolderOpen, label: "Reveal in Explorer", onSelect: () => void reveal(menu.item) },
                 "separator",

@@ -126,6 +126,6 @@ export const useJobStore = create<JobState>()((set) => ({
     }),
 }));
 
-export function ownerForKind(kind: OutputKind): WorkspaceId {
-  return kind === "image" ? "generate" : kind === "edit" ? "edit" : "three";
+export function ownerForKind(_kind: OutputKind): WorkspaceId {
+  return "generate";
 }

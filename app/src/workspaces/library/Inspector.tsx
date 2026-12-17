@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Box, Brush, Copy, FolderOpen, Heart, RotateCcw, Trash2, X } from "lucide-react";
+import { ImagePlus, Copy, FolderOpen, Heart, RotateCcw, Trash2, X } from "lucide-react";
 import type { OutputItem } from "../../shared/contract";
 import { useDragStore } from "../../stores/drag";
-import { STAGE_ORDER } from "../../stores/three";
-import { useEngineStore } from "../../stores/engine";
 import { useLibraryStore } from "../../stores/library";
-import { copyImage, copySeed, copyText, deleteItems, makeIn3D, openHome, openInEdit, reusePromptAndSeed, reveal, sendToBlender, toggleFavorite } from "../../lib/actions";
-import { formatCount, formatCreated, formatDims, formatDuration, formatMeters } from "../../lib/format";
-import { imagePathOf, resolveAssetFile, thumbUrl } from "../../lib/images";
+import { copyImage, copySeed, copyText, deleteItems, openHome, useAsReference, reusePromptAndSeed, reveal, toggleFavorite } from "../../lib/actions";
+import { formatCreated, formatDims, formatDuration } from "../../lib/format";
+import { imagePathOf, thumbUrl } from "../../lib/images";
 import { pushLayer } from "../../lib/layers";
 import { toUrl } from "../../lib/studio";
-import { BlenderIcon } from "../../components/ui/EmptyStateIcons";
 import { IconButton } from "../../components/ui/IconButton";
 import { Checker } from "../../components/ui/misc";
 
@@ -18,22 +15,19 @@ const MODE_LABEL: Record<string, string> = {
   t2i: "Text to image",
   qwen_edit: "Smart edit",
   inpaint: "Inpaint",
-  img2img: "Img2Img",
+  img2img: "Image to image",
   remove_bg: "Remove background",
-  t23d: "Text to 3D",
-  i23d: "Image to 3D",
 };
 
 /** Slide-over inspector, no scrim; the grid reflows beside it (§5.4.1). */
 export function Inspector({ item, onClose, onStep }: { item: OutputItem; onClose(): void; onStep(dir: number): void }) {
-  const blenderConnected = useEngineStore((s) => !!s.blender?.connected);
   const ref = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => pushLayer(() => closeRef.current()), []);
 
   const p = item.params;
-  const preview = item.kind === "3d" ? toUrl(item.previewPath) : toUrl(item.path);
+  const preview = toUrl(item.path);
   const fallback = thumbUrl(item);
   const rows: [string, ReactNode][] = [
     [
@@ -52,13 +46,6 @@ export function Inspector({ item, onClose, onStep }: { item: OutputItem; onClose
   rows.push(["Mode", MODE_LABEL[item.mode] ?? item.mode]);
   rows.push(["Took", formatDuration(item.elapsedMs)]);
   rows.push(["Created", formatCreated(item.createdAt)]);
-  if (item.mesh) {
-    rows.push(["Engine", item.mesh.engine === "pixal3d" ? "Pixal3D" : "TRELLIS.2"]);
-    rows.push(["Vertices", formatCount(item.mesh.vertices)]);
-    rows.push(["Triangles", formatCount(item.mesh.triangles)]);
-    rows.push(["Bounds", formatMeters(item.mesh.size)]);
-  }
-
   return (
     <aside
       ref={ref}
@@ -119,17 +106,8 @@ export function Inspector({ item, onClose, onStep }: { item: OutputItem; onClose
           <InspectorAction icon={<RotateCcw size={15} strokeWidth={1.75} absoluteStrokeWidth />} label="Reuse prompt and seed" onClick={() => reusePromptAndSeed(item)} />
           {imagePathOf(item) && (
             <>
-              <InspectorAction icon={<Brush size={15} strokeWidth={1.75} absoluteStrokeWidth />} label="Edit in canvas" onClick={() => openInEdit(item)} />
-              <InspectorAction icon={<Box size={15} strokeWidth={1.75} absoluteStrokeWidth />} label="Make 3D" onClick={() => makeIn3D(item)} />
+              <InspectorAction icon={<ImagePlus size={15} strokeWidth={1.75} absoluteStrokeWidth />} label="Use as reference" onClick={() => useAsReference(item)} />
             </>
-          )}
-          {item.kind === "3d" && (
-            <InspectorAction
-              icon={<BlenderIcon size={15} colored={blenderConnected} />}
-              label={blenderConnected ? "Send to Blender" : "Send to Blender (not running)"}
-              disabled={!blenderConnected}
-              onClick={() => void sendToBlender(item)}
-            />
           )}
           {imagePathOf(item) && (
             <InspectorAction icon={<Copy size={15} strokeWidth={1.75} absoluteStrokeWidth />} label="Copy image" onClick={() => void copyImage(item)} />
@@ -160,23 +138,6 @@ export function Inspector({ item, onClose, onStep }: { item: OutputItem; onClose
             </div>
           ))}
         </dl>
-
-        {item.kind === "3d" && item.stages.length > 0 && (
-          <div className="grid grid-cols-4 gap-2">
-            {STAGE_ORDER.map((id) => {
-              const s = item.stages.find((x) => x.id === id);
-              const file = s ? resolveAssetFile(item, s.file) : null;
-              return (
-                <div key={id} className="flex flex-col items-center gap-1">
-                  <div className="h-14 w-full overflow-hidden rounded-[var(--r-sm)] bg-sunken">
-                    {file && <img src={toUrl(file)} alt={s?.label ?? id} decoding="async" className="h-full w-full object-cover" />}
-                  </div>
-                  <span className="t-caption text-ink-3">{s?.label ?? id}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
 
         {p.negativePrompt && (
           <Block label="EXCLUDED">

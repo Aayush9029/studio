@@ -5,8 +5,6 @@ import type { WorkspaceId } from "../shared/contract";
 export interface WorkspaceCommands {
   /** Ctrl+Enter — run the primary action. */
   run?(): void;
-  /** Ctrl+E — enhance the prompt in place. */
-  enhance?(): void;
   /** Ctrl+L — focus the prompt / instruction field. */
   focusPrompt?(): void;
   /** Esc before stopping a job (inspect mode, select mode…). Return true when handled. */

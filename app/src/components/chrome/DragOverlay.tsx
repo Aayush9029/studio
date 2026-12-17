@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Box, Image as ImageIcon } from "lucide-react";
+import { Image as ImageIcon } from "lucide-react";
 import { useDragStore } from "../../stores/drag";
 
 export function DragOverlay() {
@@ -44,7 +44,7 @@ export function DragOverlay() {
           <img src={item.previewUrl} alt="" className="h-full w-full object-cover" draggable={false} />
         ) : (
           <span className="flex h-full w-full items-center justify-center text-ink-3">
-            {item.kind === "3d" ? <Box size={18} /> : <ImageIcon size={18} />}
+            <ImageIcon size={18} />
           </span>
         )}
       </div>

@@ -1,4 +1,4 @@
-"""Studio headless engine (ROCm, comfy / comfy_extras)."""
+"""Studio image generation engine for AMD ROCm."""
 
-__version__ = "1.0.0"
-API_VERSION = 1
+__version__ = "1.1.0"
+API_VERSION = 2

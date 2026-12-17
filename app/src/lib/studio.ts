@@ -2,6 +2,7 @@
    fallback so the renderer also runs standalone on http://localhost:5173. */
 
 import {
+  API_VERSION,
   ENGINE_HTTP,
   ENGINE_WS,
   type AppInfo,
@@ -48,12 +49,12 @@ function createBrowserStub(): StudioApi {
   const info: AppInfo = {
     name: "Studio",
     version: "dev",
-    apiVersion: 1,
+    apiVersion: API_VERSION,
     platform: "win32",
     isDev: true,
     material: "none",
     systemTheme: systemTheme(),
-    paths: { root: "", modelsDir: "", outputsDir: "", logsDir: "", userDataDir: "", blenderExe: null, coreExe: "" },
+    paths: { root: "", modelsDir: "", outputsDir: "", logsDir: "", userDataDir: "", coreExe: "" },
     engine: { httpUrl: ENGINE_HTTP, wsUrl: ENGINE_WS },
   };
 
@@ -112,13 +113,6 @@ function createBrowserStub(): StudioApi {
         await navigator.clipboard.writeText(text);
       },
       readImage: async () => null,
-    },
-    mesh: { export: async () => unsupported("Export") },
-    blender: {
-      getStatus: async () => ({ connected: false, installed: false, blenderVersion: null, addonVersion: null, busy: false, checkedAt: Date.now() }),
-      import: async () => unsupported("Send to Blender"),
-      launch: async () => unsupported("Open Blender"),
-      onStatus: none,
     },
     settings: {
       get: async () => read(),

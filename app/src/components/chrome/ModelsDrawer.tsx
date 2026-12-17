@@ -26,12 +26,7 @@ function scanModels(): Promise<ModelScan | null> {
 }
 
 function isFamilyRunning(id: FamilyId, active: ActiveJob | null): boolean {
-  if (!active) return false;
-  if (active.model === id) return true;
-  const stageId = active.stages[active.stageIndex]?.id;
-  if (id === "birefnet" && (active.mode === "remove_bg" || (active.kind === "3d" && stageId === "cutout"))) return true;
-  if (id === "z_image" && active.mode === "t23d" && stageId === "source") return true;
-  return false;
+  return active?.model === id;
 }
 
 export function ModelsDrawer() {
@@ -247,7 +242,7 @@ function FamilyCard({
     if (defaultOpen) setOpen(true);
   }, [defaultOpen]);
 
-  const missing = family.files.some((f) => !f.exists);
+  const missing = !family.complete;
   const st = family.state;
   const transitional = st === "warming" || st === "unloading" || pending;
   const used = formatRelative(family.lastUsedAt);

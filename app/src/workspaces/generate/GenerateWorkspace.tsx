@@ -1,24 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as RPointerEvent } from "react";
 import { flushSync } from "react-dom";
-import { Box, Brush, Copy, Download, FolderOpen, Sparkles, Trash2 } from "lucide-react";
+import { ImagePlus, Copy, Download, FolderOpen, Trash2 } from "lucide-react";
 import type { OutputItem } from "../../shared/contract";
 import { createMurmuration, registerMurmuration, type MurmurationHandle } from "../../murmuration";
 import { hasStudioDrag, useDragStore } from "../../stores/drag";
-import { useEditStore } from "../../stores/edit";
 import { useGenerateStore } from "../../stores/generate";
 import { useJobStore } from "../../stores/job";
 import { useLibraryStore } from "../../stores/library";
 import { useUiStore } from "../../stores/ui";
 import { registerJobHost } from "../../lib/engine/jobs";
 import { registerCommands } from "../../lib/commands";
-import { copyImage, copySeed, deleteItems, makeIn3D, openInEdit, saveCopy } from "../../lib/actions";
-import { fetchBlob, imageFileFromEvent, outputUrl, thumbUrl } from "../../lib/images";
+import { copyImage, copySeed, deleteItems, useAsReference, saveCopy } from "../../lib/actions";
+import { fetchBlob, pathForFile, imageFileFromEvent, outputUrl, thumbUrl } from "../../lib/images";
 import { toUrl } from "../../lib/studio";
 import { formatDims, formatDuration, truncate } from "../../lib/format";
 import { EmptyGenerateIcon } from "../../components/ui/EmptyStateIcons";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu } from "../../components/ui/Menu";
-import { Pill } from "../../components/ui/Pill";
 import { Checker, EmptyState } from "../../components/ui/misc";
 import { LiveStatus } from "../LiveStatus";
 import { fitRect, paneRects, useStageSize } from "../useStageRect";
@@ -48,10 +46,7 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
 
   const current = useGenerateStore((s) => s.current);
   const batchItems = useGenerateStore((s) => s.batchItems);
-  const enhancedNote = useGenerateStore((s) => s.enhancedNote);
-  const pendingDrop = useGenerateStore((s) => s.pendingDrop);
-  const requestDrop = useGenerateStore((s) => s.requestDrop);
-  const ignoreGenerateDrop = useUiStore((s) => s.ignoreGenerateDrop);
+  const setReference = useGenerateStore((s) => s.setReference);
   const width = useGenerateStore((s) => s.width);
   const height = useGenerateStore((s) => s.height);
   const capsuleH = useUiStore((s) => s.capsuleH.generate);
@@ -115,7 +110,6 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
           if (!g.seedLocked) g.patch({ seed: e.seed });
           if (!e.replayed) {
             g.setBatch([]);
-            g.setEnhancedNote(null);
           }
           const a = (e.width ?? g.width) / (e.height ?? g.height);
           flushSync(() => {
@@ -140,7 +134,6 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
         progress: (e) => {
           const g = useGenerateStore.getState();
           if (e.output) g.addBatchItem(e.output);
-          if (e.enhancedPrompt) g.setEnhancedNote(e.enhancedPrompt);
         },
         completed: (e) => {
           const g = useGenerateStore.getState();
@@ -192,7 +185,6 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
     () =>
       registerCommands("generate", {
         run: () => capsule.current?.run(),
-        enhance: () => capsule.current?.enhance(),
         focusPrompt: () => capsule.current?.focus(),
         escape: () => {
           if (inspecting) {
@@ -223,11 +215,7 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
             return true;
           }
           if ((e.key === "e" || e.key === "E") && item && !busy) {
-            openInEdit(item);
-            return true;
-          }
-          if (e.key === "3" && item && !busy) {
-            makeIn3D(item);
+            useAsReference(item);
             return true;
           }
           if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -299,23 +287,18 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
 
   const onDrop = (e: DragEvent) => {
     setDragOver(false);
-    if (ignoreGenerateDrop) {
-      e.preventDefault();
-      useDragStore.getState().end();
-      return;
-    }
     const f = imageFileFromEvent(e.dataTransfer);
     if (f) {
       e.preventDefault();
       useDragStore.getState().end();
-      requestDrop({ blob: f, url: URL.createObjectURL(f), name: f.name, sourceId: null });
+      setReference({ blob: f, url: URL.createObjectURL(f), name: f.name, path: pathForFile(f) });
       return;
     }
     const drag = useDragStore.getState().item;
     if (drag) {
       e.preventDefault();
       useDragStore.getState().end();
-      requestDrop({ url: drag.previewUrl || toUrl(drag.path), name: drag.name, sourceId: drag.item?.id ?? null });
+      setReference({ url: drag.previewUrl || toUrl(drag.path), name: drag.name, path: drag.path });
     }
   };
 
@@ -328,10 +311,8 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
         onDragOver={(e) => {
           if (hasStudioDrag(e.dataTransfer)) {
             e.preventDefault();
-            if (!ignoreGenerateDrop) {
-              setDragOver(true);
-              useDragStore.getState().setHoverTarget("Drop image");
-            }
+            setDragOver(true);
+            useDragStore.getState().setHoverTarget("Use as reference");
           }
         }}
         onDragLeave={(e) => {
@@ -406,8 +387,7 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
               >
                 <IconButton icon={Download} label="Save a copy" shortcut="Ctrl+S" tooltipSide="right" onClick={() => void saveCopy(current)} />
                 <IconButton icon={Copy} label="Copy image" shortcut="Ctrl+C" tooltipSide="right" onClick={() => void copyImage(current)} />
-                <IconButton icon={Brush} label="Edit in canvas" shortcut="E" tooltipSide="right" onClick={() => openInEdit(current)} />
-                <IconButton icon={Box} label="Make 3D" shortcut="3" tooltipSide="right" onClick={() => makeIn3D(current)} />
+                <IconButton icon={ImagePlus} label="Use as reference" shortcut="E" tooltipSide="right" onClick={() => useAsReference(current)} />
                 <IconButton icon={Trash2} label="Delete" shortcut="Del" variant="danger" tooltipSide="right" onClick={() => void deleteItems([current])} />
               </div>
             )}
@@ -441,17 +421,6 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
                 </span>
               )}
             </div>
-            {enhancedNote && current.params.enhanced && (
-              <button
-                type="button"
-                onClick={() => useGenerateStore.getState().patch({ prompt: enhancedNote })}
-                className="t-caption flex items-start gap-1.5 text-left text-ink-3 hover:text-ink-2"
-                title="Use the enhanced prompt"
-              >
-                <Sparkles size={12} strokeWidth={1.75} absoluteStrokeWidth className="mt-0.5 shrink-0" />
-                <span className="line-clamp-2">{enhancedNote}</span>
-              </button>
-            )}
           </div>
         )}
 
@@ -459,46 +428,6 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
         <LiveStatus ws="generate" />
 
         {dragOver && <div className="pointer-events-none absolute inset-4 rounded-[var(--r-xl)]" style={{ boxShadow: "inset 0 0 0 2px var(--accent-ring)", zIndex: 25 }} />}
-
-        {pendingDrop && (
-          <div className="anim-fade absolute inset-0 flex items-center justify-center bg-[var(--scrim)] px-4" style={{ zIndex: 30 }}>
-            <div role="dialog" aria-modal="true" aria-label="Edit dropped image?" className="glass-strong anim-enter flex w-full max-w-[360px] flex-col gap-4 rounded-[var(--r-xl)] p-5">
-              <div className="flex items-center gap-3">
-                {pendingDrop.url && (
-                  <img src={pendingDrop.url} alt="" className="h-14 w-14 shrink-0 rounded-[var(--r-md)] bg-sunken object-cover" draggable={false} />
-                )}
-                <div className="min-w-0 flex-1">
-                  <h2 className="t-subhead m-0 text-ink">This is the Generate tab</h2>
-                  <p className="t-caption m-0 mt-0.5 text-ink-2">Would you like to edit this image?</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Pill
-                  onClick={() => {
-                    useUiStore.getState().setIgnoreGenerateDrop(true);
-                    requestDrop(null);
-                  }}
-                >
-                  Don&apos;t ask again
-                </Pill>
-                <Pill onClick={() => requestDrop(null)}>Dismiss</Pill>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const drop = useGenerateStore.getState().pendingDrop;
-                    if (!drop) return;
-                    useEditStore.getState().requestOpen({ ...drop });
-                    useGenerateStore.setState({ pendingDrop: null });
-                    useUiStore.getState().setWorkspace("edit");
-                  }}
-                  className="t-ui inline-flex h-7 items-center rounded-full bg-accent px-3.5 text-on-accent hover:bg-[var(--accent-hover)]"
-                >
-                  Edit image
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         <Menu
           open={!!ctxMenu}
@@ -508,8 +437,7 @@ export default function GenerateWorkspace({ active }: { active: boolean }) {
           items={
             current
               ? [
-                  { id: "edit", icon: Brush, label: "Edit in canvas", shortcut: "E", onSelect: () => openInEdit(current) },
-                  { id: "3d", icon: Box, label: "Make 3D", shortcut: "3", onSelect: () => makeIn3D(current) },
+                  { id: "edit", icon: ImagePlus, label: "Use as reference", shortcut: "E", onSelect: () => useAsReference(current) },
                   "separator",
                   { id: "save", icon: Download, label: "Save a copy…", shortcut: "Ctrl+S", onSelect: () => void saveCopy(current) },
                   { id: "copy", icon: Copy, label: "Copy image", shortcut: "Ctrl+C", onSelect: () => void copyImage(current) },

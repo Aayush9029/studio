@@ -1,26 +1,22 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { JobMode, WorkspaceId } from "../../shared/contract";
+import type { WorkspaceId } from "../../shared/contract";
 import { familyShortLabel } from "../../shared/families";
-import { useEditStore } from "../../stores/edit";
 import { useGenerateStore } from "../../stores/generate";
 import { useJobStore, type ActiveJob } from "../../stores/job";
 import { filterItems, useLibraryStore } from "../../stores/library";
 import { useQueueStore } from "../../stores/queue";
-import { useThreeStore } from "../../stores/three";
 import { useUiStore } from "../../stores/ui";
 import { formatCount } from "../../lib/format";
 
-export const WORKSPACE_LABEL: Record<WorkspaceId, string> = { generate: "Generate", edit: "Edit", three: "3D", library: "Library" };
+export const WORKSPACE_LABEL: Record<WorkspaceId, string> = { generate: "Generate", library: "Library" };
 
-const EDIT_MODE_LABEL: Record<string, string> = { qwen_edit: "Smart edit", inpaint: "Inpaint", img2img: "Img2Img", remove_bg: "Remove background" };
 
 /** The active-job fields the titlebar shows (progress, previews, stages… don't re-render it). */
 type TitleJob = Pick<ActiveJob, "owner" | "mode" | "model" | "phase" | "step" | "totalSteps" | "batchSize" | "batchIndex">;
 
 function jobDetail(job: TitleJob): string {
-  if (job.owner === "edit") return EDIT_MODE_LABEL[job.mode as JobMode] ?? familyShortLabel(job.model);
-  return familyShortLabel(job.model);
+  return job.mode === "img2img" ? "Image to image" : familyShortLabel(job.model);
 }
 
 function phaseWord(job: TitleJob): string | null {
@@ -71,8 +67,6 @@ export function Titlebar() {
     }),
   );
   const genModel = useGenerateStore((s) => s.model);
-  const editMode = useEditStore((s) => s.mode);
-  const engine3d = useThreeStore((s) => s.engine);
   const queueCount = useQueueStore((s) => s.items.length);
   const toggleQueue = useQueueStore((s) => s.toggleDrawer);
 
@@ -91,14 +85,7 @@ export function Titlebar() {
     if (job.batchSize > 1) detail = `${detail} · ${job.batchIndex + 1} of ${job.batchSize}`;
   } else {
     title = WORKSPACE_LABEL[workspace];
-    detail =
-      workspace === "generate"
-        ? familyShortLabel(genModel)
-        : workspace === "edit"
-          ? EDIT_MODE_LABEL[editMode]
-          : workspace === "three"
-            ? familyShortLabel(engine3d)
-            : "";
+    detail = workspace === "generate" ? familyShortLabel(genModel) : "";
   }
 
   return (

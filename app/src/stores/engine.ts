@@ -2,7 +2,6 @@
 
 import { create } from "zustand";
 import type {
-  BlenderStatus,
   EngineProcessStatus,
   Health,
   ModelFamilyStatus,
@@ -27,14 +26,12 @@ interface EngineState {
   telemetry: Telemetry | null;
   history: TelemetrySample[];
   socketConnected: boolean;
-  blender: BlenderStatus | null;
 
   setProcess(p: EngineProcessStatus): void;
   setHealth(h: Health | null): void;
   setModels(m: ModelFamilyStatus[]): void;
   setTelemetry(t: Telemetry): void;
   setSocket(c: boolean): void;
-  setBlender(b: BlenderStatus): void;
 }
 
 let lastTelemetryCommit = 0;
@@ -54,7 +51,6 @@ export const useEngineStore = create<EngineState>()((set) => ({
   telemetry: null,
   history: [],
   socketConnected: false,
-  blender: null,
 
   setProcess: (p) => set({ process: p }),
   setHealth: (h) => set({ health: h }),
@@ -71,7 +67,6 @@ export const useEngineStore = create<EngineState>()((set) => ({
     });
   },
   setSocket: (c) => set({ socketConnected: c }),
-  setBlender: (b) => set({ blender: b }),
 }));
 
 export function enginePhase(s: Pick<EngineState, "process" | "health" | "socketConnected">): EnginePhase {
@@ -82,4 +77,3 @@ export function enginePhase(s: Pick<EngineState, "process" | "health" | "socketC
 }
 
 export const useEnginePhase = () => useEngineStore((s) => enginePhase(s));
-export const useInklingAvailable = () => useEngineStore((s) => !!s.health?.inklingAvailable && enginePhase(s) === "ready");

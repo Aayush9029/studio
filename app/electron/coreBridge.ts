@@ -114,7 +114,7 @@ export function libraryScanArgs(cfg: ResolvedConfig, opts: unknown): string[] {
   if (typeof opts !== "object" || Array.isArray(opts)) fail("BAD_REQUEST", "library.scan options must be an object");
   const o = opts as LibraryScanOptions & Record<string, unknown>;
   if (o.kind !== undefined) {
-    if (!["all", "image", "edit", "3d"].includes(o.kind as string)) fail("BAD_REQUEST", "invalid kind", { field: "kind" });
+    if (!["all", "image", "edit"].includes(o.kind as string)) fail("BAD_REQUEST", "invalid kind", { field: "kind" });
     args.push("--kind", o.kind);
   }
   for (const key of ["limit", "offset"] as const) {

@@ -9,15 +9,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Dices, Lock, LockOpen, Sparkles } from "lucide-react";
-import type { EnhanceStyle, WorkspaceId } from "../../shared/contract";
+import { Dices, Lock, LockOpen } from "lucide-react";
+import type { WorkspaceId } from "../../shared/contract";
 import { SEED_MAX } from "../../shared/contract";
-import { enginePhase, useEngineStore, useInklingAvailable } from "../../stores/engine";
+import { enginePhase, useEngineStore } from "../../stores/engine";
 import { useJobStore } from "../../stores/job";
 import { useUiStore } from "../../stores/ui";
 import { randomSeed } from "../../stores/generate";
-import { engineHttp, toStudioError } from "../../lib/engine/http";
-import { whisperError } from "../../lib/errors";
 import { copySeed } from "../../lib/actions";
 import { IconButton } from "../ui/IconButton";
 import { Menu } from "../ui/Menu";
@@ -229,46 +227,6 @@ export function SeedPill({ seed, locked, onSeed, onLock }: SeedPillProps) {
   );
 }
 
-/* ───────── Enhance ───────── */
-
-interface EnhanceProps {
-  on: boolean;
-  onToggle(): void;
-  busy: boolean;
-  onEnhanceNow(): void;
-}
-
-/** Sparkles: rendered only while Inkling is reachable. Click toggles auto-enhance; Shift-click / Ctrl+E enhances in place. */
-export function EnhanceButton({ on, onToggle, busy, onEnhanceNow }: EnhanceProps) {
-  const available = useInklingAvailable();
-  if (!available) return null;
-  return (
-    <IconButton
-      icon={Sparkles}
-      label="Enhance prompt"
-      shortcut="Ctrl+E"
-      pressed={on}
-      active={on}
-      iconClassName={busy ? "anim-spin" : ""}
-      onClick={(e) => (e.shiftKey ? onEnhanceNow() : onToggle())}
-    />
-  );
-}
-
-/** Enhances `text` in place via POST /api/enhance-prompt. */
-export async function enhanceInPlace(field: PromptFieldHandle | null, text: string, style: EnhanceStyle): Promise<void> {
-  const idea = text.trim();
-  if (!idea || !field) return;
-  try {
-    const res = await engineHttp.enhance({ idea: idea.slice(0, 2000), style });
-    if (res.enhanced && res.prompt) field.replace(res.prompt);
-    else useUiStore.getState().say("Enhance is unavailable right now.");
-  } catch (e) {
-    whisperError(toStudioError(e));
-  }
-}
-
-/* ───────── Primary gate ───────── */
 
 export interface PrimaryGate {
   running: boolean;

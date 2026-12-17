@@ -1,6 +1,4 @@
-/* Canvas2D Murmuration fallback (DESIGN_SPEC.md §7.8) and the reduced-motion variant.
-   Same lifecycle as the WebGL2 module: one rAF handle while animating, none while idle. */
-
+/* Canvas2D generation previews and the reduced-motion variant. */
 import * as C from "./config";
 import {
   clamp01,

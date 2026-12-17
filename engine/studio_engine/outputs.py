@@ -9,7 +9,7 @@ import threading
 
 from PIL import Image
 
-from . import __version__
+from . import API_VERSION, __version__
 from .util import (atomic_write_bytes, atomic_write_json, hex16, image_has_alpha, iso_utc, itxt_overhead,
                    png_bytes, png_insert_itxt, stem_for)
 
@@ -20,7 +20,7 @@ SIDECAR_KEYS = ("schemaVersion", "id", "jobId", "kind", "mode", "createdAt", "el
                 "app")
 PARAM_KEYS = ("prompt", "negativePrompt", "enhanced", "enhancedPrompt", "seed", "steps", "cfg", "sampler",
               "scheduler", "denoise", "resolution", "batchIndex", "batchSize")
-KIND_DIRS = {"image": "images", "edit": "edits", "3d": "3d"}
+KIND_DIRS = {"image": "images", "edit": "edits"}
 
 
 def make_params(**kw) -> dict:
@@ -37,7 +37,7 @@ def make_inputs(source_id=None, image_path=None, reference_paths=None) -> dict:
 
 def make_sidecar(**kw) -> dict:
     base = {"schemaVersion": 1, "mesh": None, "stages": [], "preview": None, "favorite": False,
-            "app": {"name": "Studio", "engineVersion": __version__, "apiVersion": 1}}
+            "app": {"name": "Studio", "engineVersion": __version__, "apiVersion": API_VERSION}}
     base.update(kw)
     return {k: base[k] for k in SIDECAR_KEYS}
 
@@ -63,13 +63,10 @@ class Outputs:
 
     * Engine writes are inserted immediately (``commit``) into the index and into any
       cached per-kind sorted list (bisect insert, copy-on-write).
-    * External changes (Electron favourites / deletes, Blender "Send Selected") are
+    * External changes (Electron favourites and deletes) are
       reconciled per request by comparing directory mtimes: only directories whose
       mtime changed are listed again, and only sidecars whose (mtime, size) changed
-      are re-parsed. ``GET /api/outputs?kind=3d&limit=1`` therefore costs one
-      ``scandir`` of ``3d/`` plus a ``stat`` per asset folder, not a JSON parse each.
-    * Filesystem work and sorting run outside ``_lock``; results are committed under
-      it with a generation check so a concurrent ``commit`` is never lost.
+      are re-parsed.
     """
 
     def __init__(self, outputs_dir: str):
@@ -133,8 +130,7 @@ class Outputs:
                dir_created: bool = False) -> dict:
         """Insert a freshly written sidecar into the index; returns its OutputItem.
 
-        ``dir_created``: the engine created the sidecar's folder for this output (3D asset
-        folders, a new day folder). ``pre_dir_mtime``: the folder's mtime_ns right before the
+        ``dir_created``: the engine created a new date folder for this output. ``pre_dir_mtime``: the folder's mtime_ns right before the
         engine wrote into it. When the index was in sync with the folder before the write
         (or has never seen the brand-new folder), the folder's post-write mtime is recorded,
         so the next ``list`` does not treat it as changed, re-scan it and drop every cached
@@ -187,9 +183,9 @@ class Outputs:
         item["path"] = os.path.join(d, sidecar.get("file", ""))
         item["dir"] = d
         item["sidecarPath"] = sidecar_path
-        item["previewPath"] = os.path.join(d, sidecar["preview"]) if sidecar.get("kind") == "3d" and sidecar.get("preview") else None
+        item["previewPath"] = None
         item["thumbPath"] = self._thumb_path(sidecar.get("id"))
-        item["assetDir"] = d if sidecar.get("kind") == "3d" else None
+        item["assetDir"] = None
         return item
 
     # ------------------------------------------------------------ images
@@ -211,10 +207,8 @@ class Outputs:
         os.makedirs(d, exist_ok=True)
         fname = stem + ".png"
         has_alpha = image_has_alpha(img)
-        if img.mode == "RGBA" and not has_alpha and mode != "remove_bg":
+        if img.mode == "RGBA" and not has_alpha:
             img = img.convert("RGB")
-        if mode == "remove_bg" and img.mode != "RGBA":
-            img = img.convert("RGBA")
         base = png_bytes(img)
         sidecar = make_sidecar(id=oid, jobId=job_id, kind=kind, mode=mode, createdAt=iso_utc(ts),
                                elapsedMs=int(elapsed_ms), file=fname, mime="image/png", bytes=0,

@@ -1,8 +1,11 @@
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { pickImages } from "../../lib/images";
+import { whisperError } from "../../lib/errors";
+import { toStudioError } from "../../lib/engine/http";
+import { forwardRef, useImperativeHandle, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { CircleMinus } from "lucide-react";
+import { CircleMinus, ImagePlus, X } from "lucide-react";
 import { staticFamily, familyShortLabel } from "../../shared/families";
-import { useEngineStore, useInklingAvailable } from "../../stores/engine";
+import { useEngineStore } from "../../stores/engine";
 import { sizeMultiple, useGenerateStore } from "../../stores/generate";
 import { useQueueStore } from "../../stores/queue";
 import { engineHttp } from "../../lib/engine/http";
@@ -10,21 +13,19 @@ import { enqueueOrSubmit, cancelActiveJob } from "../../lib/engine/jobs";
 import {
   CapsuleRow,
   CapsuleShell,
-  EnhanceButton,
   PromptField,
   SeedPill,
   Spacer,
-  enhanceInPlace,
   usePrimaryGate,
   type PromptFieldHandle,
 } from "../../components/capsule/PromptCapsule";
-import { AspectPill, FamilyPill, IMAGE_MODEL_OPTIONS, SegmentRow, SettingsButton } from "../../components/capsule/pills";
+import { AspectPill, SegmentRow, SettingsButton } from "../../components/capsule/pills";
+import { Pill } from "../../components/ui/Pill";
 import { IconButton } from "../../components/ui/IconButton";
 import { ListPlus, PrimaryButton, StopButton } from "../../components/ui/PrimaryButton";
 
 export interface GenerateCapsuleHandle {
   run(): void;
-  enhance(): void;
   focus(): void;
   toggleNegative(): void;
 }
@@ -33,6 +34,7 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
   // Only the fields this capsule renders: gallery/result churn doesn't re-render it.
   const g = useGenerateStore(
     useShallow((s) => ({
+      reference: s.reference,
       prompt: s.prompt,
       negative: s.negative,
       negativeOpen: s.negativeOpen,
@@ -48,17 +50,13 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
       sampler: s.sampler,
       scheduler: s.scheduler,
       batch: s.batch,
-      enhance: s.enhance,
       patch: s.patch,
-      setModel: s.setModel,
       setSize: s.setSize,
     })),
   );
   const models = useEngineStore((s) => s.models);
-  const inkling = useInklingAvailable();
   const promptRef = useRef<PromptFieldHandle>(null);
   const negRef = useRef<PromptFieldHandle>(null);
-  const [enhancing, setEnhancing] = useState(false);
   const gate = usePrimaryGate("generate", g.prompt.trim().length > 0, "Describe an image");
   const queueLen = useQueueStore((s) => s.items.length);
 
@@ -82,24 +80,20 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
       sampler: s.sampler,
       scheduler: s.scheduler,
       batchSize: s.batch,
-      enhancePrompt: s.enhance && inkling,
     };
     void enqueueOrSubmit({
       owner: "generate",
-      mode: "t2i",
+      mode: s.reference ? "img2img" : "t2i",
       label: prompt,
       modelLabel: familyShortLabel(s.model),
       meta: `${s.width}×${s.height}${s.batch > 1 ? ` · ×${s.batch}` : ""}`,
       previewUrl: null,
-      execute: () => engineHttp.t2i(req),
+      execute: async () => {
+        const ref = s.reference;
+        const path = ref?.path ?? (ref?.blob ? (await engineHttp.uploadFile(ref.blob, ref.name)).path : undefined);
+        return engineHttp.t2i({ ...req, imagePath: path });
+      },
     });
-  };
-
-  const enhanceNow = async () => {
-    if (!inkling || enhancing) return;
-    setEnhancing(true);
-    await enhanceInPlace(promptRef.current, useGenerateStore.getState().prompt, "photo");
-    setEnhancing(false);
   };
 
   const toggleNegative = () => {
@@ -110,7 +104,6 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
 
   useImperativeHandle(ref, () => ({
     run: () => run(),
-    enhance: () => void enhanceNow(),
     focus: () => promptRef.current?.focus(),
     toggleNegative,
   }));
@@ -118,12 +111,19 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
   const bottom = 16; // stage ends at the filmstrip, so this is filmstrip-h + 16 in the content column
   return (
     <CapsuleShell ws="generate" bottom={bottom} hidden={hidden}>
+      {g.reference && (
+        <div className="flex items-center gap-2 border-b border-hairline pb-2">
+          <img src={g.reference.url} alt="Reference" className="h-10 w-10 rounded object-cover" />
+          <span className="t-caption min-w-0 flex-1 truncate">{g.reference.name}</span>
+          <IconButton icon={X} label="Remove reference image" onClick={() => useGenerateStore.getState().setReference(null)} />
+        </div>
+      )}
       <PromptField
         ref={promptRef}
         ariaLabel="Prompt"
         value={g.prompt}
         onChange={(v) => g.patch({ prompt: v })}
-        placeholder="Describe an image"
+        placeholder={g.reference ? "Describe what to generate from this reference" : "Describe an image"}
         trailing={
           <IconButton
             icon={CircleMinus}
@@ -151,15 +151,13 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
         </div>
       )}
       <CapsuleRow>
-        <FamilyPill
-          ariaLabel="Model"
-          value={g.model}
-          options={IMAGE_MODEL_OPTIONS}
-          onChange={(m) => {
-            const d = models?.find((x) => x.id === m)?.defaults ?? undefined;
-            g.setModel(m, d ?? undefined);
-          }}
-        />
+        <Pill icon={ImagePlus} aria-label={g.reference ? "Replace reference image" : "Add reference image"}
+          onClick={async () => {
+            try {
+              const [image] = await pickImages();
+              if (image) useGenerateStore.getState().setReference(image);
+            } catch (e) { whisperError(toStudioError(e)); }
+          }}>{g.reference ? "Replace image" : "Add image"}</Pill>
         <AspectPill
           width={g.width}
           height={g.height}
@@ -181,7 +179,6 @@ export const GenerateCapsule = forwardRef<GenerateCapsuleHandle, { hidden: boole
           extra={<SegmentRow label="BATCH" value={g.batch} options={[1, 2, 3, 4] as const} onChange={(b) => g.patch({ batch: b })} />}
         />
         <Spacer />
-        <EnhanceButton on={g.enhance} busy={enhancing} onToggle={() => g.patch({ enhance: !g.enhance })} onEnhanceNow={() => void enhanceNow()} />
         {gate.running && <StopButton progress={gate.progress} onStop={() => void cancelActiveJob()} />}
         <PrimaryButton
           running={false}
